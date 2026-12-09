@@ -118,11 +118,10 @@ secondary worker does not finish its parent session.
    `amx whoami` showed an `entry=` that `amx reg get <entry> auto` says
    is auto, remove it with `amx reg rm <entry>`.
 4. Start the watch (see Watch).
-5. `amx switcher` (installs the paused badge in `prefix+w`).
-6. `amx ls -a` and `amx reconcile`.
+5. `amx ls -a` and `amx reconcile`.
    Act on the report per Reconcile. Mirror entries into the task list if
    your harness has one (see Task list).
-7. Before the first spawn of each worker harness, read its model/effort
+6. Before the first spawn of each worker harness, read its model/effort
    guidance in `HARNESSES.md`. Worker configuration comes from that
    harness, regardless of which harness you run in.
 
@@ -281,8 +280,8 @@ running.
    inspect it and ask before changing placement.
 8. Add the task (`[active]`). Tell the user the session name, the
    link's title, model and effort with a one-line reason (or the command
-   for a generic session). They switch with `prefix+w`, the session-LED
-   switcher, or `agent-deck switch <id>`.
+   for a generic session). They switch with the session-LED switcher or
+   `agent-deck switch <id>`.
 
 PR reviews: worktree on the PR's branch (`gh pr view <N> --json
 headRefName`), strongest model at high effort, less only for a trivial PR.
@@ -348,7 +347,7 @@ Sync the task list afterwards.
 ## Pause
 
 `amx pause <id> on [--reason "…"]` or `amx pause <id> off`. Updates the
-registry, the `@amx_paused` tmux option and the switcher badge. Set the
+registry and the `@amx_paused` tmux option. Set the
 task prefix. Workers can do the same from inside with the
 amx-worker skill.
 

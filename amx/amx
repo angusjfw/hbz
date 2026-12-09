@@ -1877,16 +1877,6 @@ def kill_session(session):
 
 # ---------------------------------------------------------------- commands: lifecycle
 
-SWITCHER = ("choose-tree -Zw -F '#{?session_format,#{?#{@amx_paused},⏸ paused · ,}#{session_windows}w"
-            "#{?session_attached, (attached),},#{?window_format,#{window_name}#{window_flags},"
-            "#{pane_current_command}}}'")
-
-
-def install_switcher():
-    """prefix+w with a paused badge. Global, and gone after a server restart."""
-    tmux("bind-key", "w", *shlex.split(SWITCHER), check=False)
-
-
 def live_entry(reg, name):
     e = reg.block(name)
     ts = e.get("tmux_session")
@@ -2073,7 +2063,6 @@ def cmd_pause(a):
     mutate(fn)
     if on:
         tmux("set-option", "-t", f"={ts}:", "@amx_paused", "1")
-        install_switcher()
     else:
         tmux("set-option", "-u", "-t", f"={ts}:", "@amx_paused", check=False)
     print(f"{a.id} {'paused' if on else 'unpaused'}")
@@ -2738,7 +2727,7 @@ def main(argv=None):
     p.add_argument("session")
     p.set_defaults(fn=cmd_kill)
 
-    p = sub.add_parser("pause", help="pause/unpause an active entry (registry, @amx_paused, switcher badge)")
+    p = sub.add_parser("pause", help="pause/unpause an active entry (registry, @amx_paused)")
     p.add_argument("id")
     p.add_argument("mode", nargs="?", choices=["on", "off", "toggle"], default="toggle")
     p.add_argument("--reason")
@@ -2787,9 +2776,6 @@ def main(argv=None):
 
     p = sub.add_parser("reference", help="print the registry, state and file formats")
     p.set_defaults(fn=lambda a: print((Path(__file__).resolve().parent / "REFERENCE.md").read_text(), end=""))
-
-    p = sub.add_parser("switcher", help="install the prefix+w binding that badges paused sessions")
-    p.set_defaults(fn=lambda a: (install_switcher(), print("installed")))
 
     p = sub.add_parser("transcripts", help="list a harness's transcripts for a cwd")
     p.add_argument("harness", choices=AGENTS)
