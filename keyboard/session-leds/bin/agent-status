@@ -12,9 +12,14 @@ has gone away) asks with `set`, `demote` or `drop`. State lives in
     {"tmux_session", "state", "slot", "label", "ts",
      "claudes": {session_id: {"state", "pane_id"}}}
 
-States: idle, working, done, needs_input, error, off. The top-level
+States: starting, idle, working, done, needs_input, error, off. The
+top-level
 state aggregates the per-Claude sub-states by priority
 (needs_input > error > working > done > idle; off when none remain).
+`starting` comes from the launcher, not a hook: `start` lists a session
+as its agent is launched, before any hook can run (a folder-trust dialog
+holds them all back), and `unstart` drops it again if the agent exits
+without a hook ever reporting.
 One Claude is tracked per pane, the newest to report owning it.
 Slot assignment is single-mechanism and remembered: slots.json maps
 session names to slots so a recreated session reclaims its key; a
@@ -55,8 +60,9 @@ EVENT_STATES = {
 
 # "off": Claude exited cleanly but the tmux session lives on — LED dark,
 # slot stays bound to the tmux session (keys switch to tmux sessions,
-# so bindings shouldn't churn when a Claude restarts)
-STATES = ("idle", "working", "done", "needs_input", "error", "off")
+# so bindings shouldn't churn when a Claude restarts).
+# "starting": launched, no hook heard from yet.
+STATES = ("starting", "idle", "working", "done", "needs_input", "error", "off")
 
 
 def state_path(tmux_session):
@@ -367,6 +373,41 @@ def apply_event(event, hook, tmux_session, caller_id, caller_pane):
     return 0
 
 
+def cmd_start():
+    """List the current tmux session as its agent launches. Only a
+    session with no entry gets one: anything already there is at least
+    as current, and a hook will move it on."""
+    tmux_session = current_tmux_session()
+    if tmux_session is None:
+        return 0
+    with store_lock():
+        entries = read_all()
+        if tmux_session in entries:
+            return 0
+        entry = {"tmux_session": tmux_session,
+                 "slot": assign_slot(tmux_session, entries),
+                 "label": make_label(tmux_session, os.getcwd()),
+                 "state": "starting"}
+        remember_slot(tmux_session, entry["slot"])
+        write(entry)
+    return 0
+
+
+def cmd_unstart():
+    """The agent launched by `start` has exited. If no hook ever
+    reported (the folder was refused, or it was `claude --version`),
+    drop the entry rather than leave it starting forever."""
+    tmux_session = current_tmux_session()
+    if tmux_session is None:
+        return 0
+    with store_lock():
+        entry = read_all().get(tmux_session)
+        if entry and entry.get("state") == "starting":
+            with contextlib.suppress(OSError):
+                os.remove(state_path(tmux_session))
+    return 0
+
+
 def cmd_set(tmux_session, state):
     if state not in STATES:
         print(f"unknown state {state!r}, want one of {', '.join(STATES)}",
@@ -490,6 +531,10 @@ def main():
     cmd, rest = args[0], args[1:]
     if cmd == "event":
         return cmd_event()
+    if cmd == "start" and not rest:
+        return cmd_start()
+    if cmd == "unstart" and not rest:
+        return cmd_unstart()
     if cmd == "set" and len(rest) == 2:
         return cmd_set(*rest)
     if cmd == "list":
@@ -504,7 +549,7 @@ def main():
         return cmd_park(rest[0])
     if cmd == "slot" and len(rest) == 2:
         return cmd_slot(*rest)
-    print("usage: agent-status event|set <session> <state>|list"
+    print("usage: agent-status event|start|unstart|set <session> <state>|list"
           "|clear [session]|drop <session>|demote <session>"
           "|park <session>|slot <session> <n>",
           file=sys.stderr)

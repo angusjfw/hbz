@@ -107,10 +107,12 @@ pub fn read(health: &mut Health) -> Snapshot {
             });
         }
         // tmux alive but no Claude left: an unclean death, unless the entry
-        // is parked `off` (a clean exit keeps the slot bound to the session).
+        // is parked `off` (a clean exit keeps the slot bound to the session)
+        // or `starting` (the launcher lists it before the agent is running,
+        // and takes it back if the agent exits unheard).
         // Shown at once and persisted by the CLI, so the switcher and
         // `agent-status list` agree with the LEDs.
-        if health == Alive::NoClaude && state != Some(State::Off) {
+        if health == Alive::NoClaude && !matches!(state, Some(State::Off | State::Starting)) {
             state = Some(State::Error);
             if entry.state.as_deref() != Some(State::Error.as_str())
                 && let Some(session) = &session

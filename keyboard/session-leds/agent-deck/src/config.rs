@@ -19,6 +19,9 @@ pub const BOARD_WHITE: Rgb = Rgb(0xA0, 0xFF, 0xFF);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
+    /// Launched, and no hook heard from yet: a folder-trust dialog holds
+    /// every hook back, and the session should be there to switch to.
+    Starting,
     Idle,
     Working,
     Done,
@@ -30,6 +33,7 @@ pub enum State {
 impl State {
     pub fn parse(s: &str) -> Option<State> {
         Some(match s {
+            "starting" => State::Starting,
             "idle" => State::Idle,
             "working" => State::Working,
             "done" => State::Done,
@@ -42,6 +46,7 @@ impl State {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            State::Starting => "starting",
             State::Idle => "idle",
             State::Working => "working",
             State::Done => "done",
@@ -57,7 +62,7 @@ impl State {
     /// table (done was, at 0xCC; the rest already peaked).
     pub fn color(self) -> Option<Rgb> {
         Some(match self {
-            State::Idle => BOARD_WHITE,
+            State::Starting | State::Idle => BOARD_WHITE,
             State::Working => Rgb(0x00, 0x66, 0xFF),
             State::Done => Rgb(0x00, 0xFF, 0x40),
             State::NeedsInput => Rgb(0xFF, 0xCC, 0x00),
@@ -76,7 +81,7 @@ impl State {
     /// has no switch housing to compensate for.
     pub fn dot(self) -> Rgb {
         match self {
-            State::Idle => Rgb(0xFF, 0xFF, 0xFF),
+            State::Starting | State::Idle => Rgb(0xFF, 0xFF, 0xFF),
             _ => self.color().unwrap_or(Rgb(0x59, 0x59, 0x59)),
         }
     }
@@ -241,5 +246,7 @@ mod tests {
         assert!(State::parse("error").unwrap().color().is_some());
         assert_eq!(State::parse("bogus"), None);
         assert_eq!(State::parse("needs_input").unwrap().as_str(), "needs_input");
+        assert_eq!(State::parse("starting").unwrap().as_str(), "starting");
+        assert!(!State::Starting.worth_noticing());
     }
 }

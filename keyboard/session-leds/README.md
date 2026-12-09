@@ -13,12 +13,23 @@ decisions: `docs/specs/2026-08-02-agent-session-leds.md`, and
 ##### 🎨 States
 | State | Colour | Source |
 |-------|--------|--------|
+| starting | white (`starting` on screen) | the launcher, before any hook (see below) |
 | idle | white | SessionStart, or done + focused |
 | working | blue | UserPromptSubmit |
 | done | green | Stop (sticky until focused) |
 | needs input | yellow | Notification |
 | error | red | Claude died uncleanly; its tmux session lives on |
 | off | unlit (grey on screen) | Claude exited cleanly; slot stays bound to the tmux session |
+
+A session is listed as its agent launches, not at its first hook: a
+folder-trust dialog holds every hook back, and the session should be
+there to switch to meanwhile. Whatever launches the agent (amx's pane
+wrapper, the `claude`/`pi` functions in `.zshrc`) runs `agent-status
+start` first, which lists the tmux session as `starting` if it has no
+entry, and `agent-status unstart` after, which drops it if it is still
+`starting` — the folder was refused, or no hook ever ran. The first
+hook moves it on as usual. A `starting` session with no agent in its
+panes is not an error: the launcher is still on its way to exec.
 
 Slots belong to tmux sessions, not Claude processes — a Claude restart
 keeps its key, and `slots.json` remembers name→slot so a recreated
