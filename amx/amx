@@ -1361,8 +1361,15 @@ def user_shell():
 # leaves the pane dead with its status; after that (@amx_started), the pane becomes
 # the user's login shell with the resume command offered. The launch line comes in
 # through the environment, so this process's argv never looks like an agent.
-AGENT_WRAPPER = """l=$AMX_LAUNCH; unset AMX_LAUNCH; eval "$l"; s=$?
-[ "$({tmux} show-options -pqv -t "$TMUX_PANE" @amx_started 2>/dev/null)" = 1 ] || exit "$s"
+# Harnesses whose hooks report to agent-status. The wrapper lists the session
+# before they launch, since a folder-trust dialog holds back every hook, and
+# takes the listing back if the agent exits before any hook reported.
+REPORTING = ("claude", "pi")
+AGENT_STATUS_START = "command -v agent-status >/dev/null 2>&1 && agent-status start 2>/dev/null\n"
+AGENT_STATUS_UNSTART = "command -v agent-status >/dev/null 2>&1 && agent-status unstart 2>/dev/null\n"
+AGENT_WRAPPER = """l=$AMX_LAUNCH; unset AMX_LAUNCH
+{start}eval "$l"; s=$?
+{unstart}[ "$({tmux} show-options -pqv -t "$TMUX_PANE" @amx_started 2>/dev/null)" = 1 ] || exit "$s"
 [ "$s" -eq 0 ] || echo "agent exited with status $s"
 AMX_RESUME=$({amx} resume-line "$TMUX_PANE" 2>/dev/null) && echo "resume: $AMX_RESUME"
 export AMX_RESUME
@@ -1384,7 +1391,10 @@ def start_pane(pane_id, cwd, line, harness, sid, agent_args=(), command="", labe
             env += ["-e", f"{key}={os.environ[key]}"]
     run = f"exec {line}"
     if harness in AGENTS:
-        script = AGENT_WRAPPER.format(tmux=shlex.quote(shutil.which("tmux") or "tmux"),
+        reports = harness in REPORTING
+        script = AGENT_WRAPPER.format(start=AGENT_STATUS_START if reports else "",
+                                      unstart=AGENT_STATUS_UNSTART if reports else "",
+                                      tmux=shlex.quote(shutil.which("tmux") or "tmux"),
                                       amx=shlex.quote(str(Path(__file__).resolve())),
                                       shell=shlex.quote(user_shell()))
         env += ["-e", f"AMX_LAUNCH={line}"]

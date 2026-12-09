@@ -48,10 +48,12 @@ Read this when Claude is the chosen harness, not as a reason to choose it.
   Blocked: a dialog with numbered options and no input box.
 - Folder trust: a spawn into a path Claude has not seen (a fresh
   worktree) stops on the "Do you trust this folder?" dialog before the
-  session hooks run, so the pane has no agent-status: `amx ls` shows
-  `-` and agent-deck does not list it. Capture the pane after a spawn
-  into a new worktree; the user answers the dialog (the manager cannot
-  send keys to it).
+  session hooks run. The amx wrapper lists the session as `starting`
+  before launch, so `amx ls` shows `starting` and agent-deck lists it
+  until the first hook reports (or drops it if the agent exits first).
+  A spawn into a new worktree that stays `starting` is most likely on
+  this dialog: capture the pane to check. The user answers the dialog
+  (the manager cannot send keys to it).
 
 ## pi
 
