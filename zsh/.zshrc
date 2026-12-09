@@ -57,9 +57,6 @@ BASE16_SHELL=$HOME/.config/base16-shell/
 # ls colors
 # eval $(dircolors $HOME/.config/dircolors/config)
 
-# set up TMUXPWD vars for opening new splits in the current directory
-PS=1"$PS1"'$([ -n "$TMUX" ] && tmux setenv TMUXPWD_$(tmux display -p "#D" | tr -d %) "$PWD")'
-
 # record the command line running in each tmux pane, so amx shutdown saves
 # what was typed (pipes, wrapper scripts) rather than the process's argv
 if [[ -n $TMUX && -n $TMUX_PANE ]]; then
