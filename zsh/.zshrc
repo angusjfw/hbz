@@ -137,8 +137,24 @@ command -v pyenv >/dev/null 2>&1 && eval "$(pyenv init -)"
 
 alias ag="ag --hidden"
 
+# Agents started by hand in tmux show on agent-deck as they launch, not at
+# their first hook: a folder-trust dialog holds every hook back. The listing
+# is taken back if the agent exits before any hook reported.
+_agent_listed() {
+  if [[ -n $TMUX ]] && (( $+commands[agent-status] )); then
+    agent-status start 2>/dev/null
+    "$@"; local s=$?
+    agent-status unstart 2>/dev/null
+    return $s
+  fi
+  "$@"
+}
+claude() { _agent_listed command claude "$@"; }
+# a shell from before pi was a function still has it as an alias, which would
+# expand inside the definition on a re-source
+unalias pi 2>/dev/null
 # pi sessions open a control socket, so other pi sessions can message them
-alias pi="pi --session-control"
+pi() { _agent_listed command pi --session-control "$@"; }
 
 # amx: when an agent exits, its pane becomes this shell with the resume command typed
 [[ -n $AMX_RESUME ]] && print -z -- "$AMX_RESUME"
