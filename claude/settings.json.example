@@ -84,7 +84,8 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "~/.claude/hooks/statusline.sh"
+    "command": "~/.claude/hooks/statusline.sh",
+    "refreshInterval": 30
   },
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true,

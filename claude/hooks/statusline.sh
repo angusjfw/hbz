@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code statusLine.
-# Layout: [name] · cwd · branch · ctx% · model · effort · [style]
+# Layout: [name] · cwd · branch · ctx% · [cache] · [cost/limits] · model · effort · [style]
 #
 # Effort comes from the statusLine JSON (.effort.level); fallbacks for
 # older versions: CLAUDE_CODE_EFFORT_LEVEL env → effortLevel in
@@ -59,6 +59,37 @@ line="${PREFIX}"
 line+="${DIR}${disp_cwd}${RST}"
 [ -n "$branch" ] && line+="${SEP}${G}${branch}${RST}"
 line+="${SEP}${ctx}"
+
+# prompt cache: minutes until cold, or "cold"; hit ratio dimmed
+if [ "$(jqr '.prompt_cache.caching_observed')" = "true" ]; then
+  expires=$(jqr '.prompt_cache.expires_at')
+  hit=$(jqr '.prompt_cache.hit_ratio')
+  if [ "$(jqr '.prompt_cache.warm')" = "true" ] && [ -n "$expires" ]; then
+    left=$(( (${expires%%.*} - $(date +%s)) / 60 ))
+    if (( left >= 1 )); then cache="${G}cache ${left}m${RST}"
+    else                     cache="${Y}cache <1m${RST}"
+    fi
+  else
+    cache="${Y}cold${RST}"
+  fi
+  [ -n "$hit" ] && cache+=" ${D}$(printf '%.0f' "$(echo "$hit * 100" | bc -l)")%${RST}"
+  line+="${SEP}${cache}"
+fi
+
+# session cost estimate (list price), then subscription 5h window
+cost=$(jqr '.cost.total_cost_usd')
+if [ -n "$cost" ] && [ "$(echo "$cost > 0" | bc -l)" = 1 ]; then
+  line+="${SEP}${D}\$$(printf '%.2f' "$cost")${RST}"
+fi
+five=$(jqr '.rate_limits.five_hour.used_percentage')
+if [ -n "$five" ]; then
+  five=${five%%.*}
+  if   (( five >= 90 )); then fc=$R
+  elif (( five >= 70 )); then fc=$Y
+  else                        fc=$D
+  fi
+  line+="${SEP}${fc}5h ${five}%${RST}"
+fi
 [ -n "$model" ]  && line+="${SEP}${B}${C}${model}${RST}"
 [ -n "$effort" ] && line+="${SEP}${M}${effort}${RST}"
 
