@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code statusLine.
-# Layout: [name] · cwd · branch · ctx% · [cache] · [cost/limits] · model · effort · [style]
+# Layout: [name] · cwd branch · ctx % · [cache] · [spend] · model effort · [style]
 #
 # Effort comes from the statusLine JSON (.effort.level); fallbacks for
 # older versions: CLAUDE_CODE_EFFORT_LEVEL env → effortLevel in
@@ -36,11 +36,14 @@ disp_cwd=${cwd/#$HOME/\~}
 branch=$(git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null \
       || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 
-if   (( pct >= 90 )); then ctx_c=$R
-elif (( pct >= 70 )); then ctx_c=$Y
-else                       ctx_c=$G
-fi
-ctx="${ctx_c}${pct}%${RST}"
+# usage level: bold → bold magenta → inverse magenta. Traffic-light
+# colours are kept for the cache segment alone.
+level() {
+  if   (( $1 >= 90 )); then printf '%s' $'\033[1;7;35m'
+  elif (( $1 >= 70 )); then printf '%s' $'\033[1;35m'
+  else                      printf '%s' "$B"
+  fi
+}
 
 effort=$(jqr '.effort.level')
 [ -z "$effort" ] && effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
@@ -56,42 +59,51 @@ fi
 
 line="${PREFIX}"
 [ -n "$name" ] && line+="${NAME}${name}${RST}${SEP}"
-line+="${DIR}${disp_cwd}${RST}"
-[ -n "$branch" ] && line+="${SEP}${G}${branch}${RST}"
-line+="${SEP}${ctx}"
+line+="${DIR}${disp_cwd}"
+[ -n "$branch" ] && line+=" ${branch}"
+line+="${RST}"
 
-# prompt cache: minutes until cold, or "cold"; hit ratio dimmed
+line+="${SEP}${D}ctx${RST} $(level "$pct")${pct}%${RST}"
+
+# prompt cache: green while warm, yellow in its last 5 minutes, red once cold
 if [ "$(jqr '.prompt_cache.caching_observed')" = "true" ]; then
   expires=$(jqr '.prompt_cache.expires_at')
   hit=$(jqr '.prompt_cache.hit_ratio')
   if [ "$(jqr '.prompt_cache.warm')" = "true" ] && [ -n "$expires" ]; then
     left=$(( (${expires%%.*} - $(date +%s)) / 60 ))
-    if (( left >= 1 )); then cache="${G}cache ${left}m${RST}"
-    else                     cache="${Y}cache <1m${RST}"
+    if   (( left >= 5 )); then cache="${G}cache ${left}m${RST}"
+    elif (( left >= 1 )); then cache="${Y}cache ${left}m${RST}"
+    else                       cache="${Y}cache <1m${RST}"
     fi
   else
-    cache="${Y}cold${RST}"
+    cache="${R}cache cold${RST}"
   fi
-  [ -n "$hit" ] && cache+=" ${D}$(printf '%.0f' "$(echo "$hit * 100" | bc -l)")%${RST}"
+  [ -n "$hit" ] && cache+=" ${D}$(printf '%.0f' "$(echo "$hit * 100" | bc -l)")% hit${RST}"
   line+="${SEP}${cache}"
 fi
 
-# session cost estimate (list price), then subscription 5h window
+# spend, in grey: list-price session estimate and the subscription 5h window
+spend=""
 cost=$(jqr '.cost.total_cost_usd')
 if [ -n "$cost" ] && [ "$(echo "$cost > 0" | bc -l)" = 1 ]; then
-  line+="${SEP}${D}\$$(printf '%.2f' "$cost")${RST}"
+  spend+="${D}\$$(printf '%.2f' "$cost")${RST}"
 fi
 five=$(jqr '.rate_limits.five_hour.used_percentage')
 if [ -n "$five" ]; then
   five=${five%%.*}
-  if   (( five >= 90 )); then fc=$R
-  elif (( five >= 70 )); then fc=$Y
-  else                        fc=$D
+  [ -n "$spend" ] && spend+=" "
+  if (( five >= 70 )); then spend+="${D}5h${RST} $(level "$five")${five}%${RST}"
+  else                      spend+="${D}5h ${five}%${RST}"
   fi
-  line+="${SEP}${fc}5h ${five}%${RST}"
 fi
-[ -n "$model" ]  && line+="${SEP}${B}${C}${model}${RST}"
-[ -n "$effort" ] && line+="${SEP}${M}${effort}${RST}"
+[ -n "$spend" ] && line+="${SEP}${spend}"
+
+if [ -n "$model" ] || [ -n "$effort" ]; then
+  line+="${SEP}"
+  [ -n "$model" ] && line+="${B}${C}${model}${RST}"
+  [ -n "$model" ] && [ -n "$effort" ] && line+=" "
+  [ -n "$effort" ] && line+="${C}${effort}${RST}"
+fi
 
 if [ -n "$style" ] && [ "$style" != "default" ]; then
   line+="${SEP}${D}${style}${RST}"
