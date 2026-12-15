@@ -1,36 +1,51 @@
 #!/usr/bin/env python3
-"""Track Claude Code session status per tmux session.
+"""Track agent status per pane, grouped by tmux session.
 
 Fed by Claude Code hooks (`agent-status event` with hook JSON on stdin),
 read by renderers (keyboard LEDs, on-screen switcher). Every write to
 the store goes through here, under the store lock — a renderer that
-notices something no hook can report (a Claude that died with its tmux
-session still up, a `done` the user has now looked at, a session that
+notices something no hook can report (an agent that died with its pane
+still up, a `done` the user has now looked at, a pane or session that
 has gone away) asks with `set`, `demote` or `drop`. State lives in
 ~/.local/state/agent-status/<tmux-session>.json:
 
     {"tmux_session", "state", "slot", "label", "ts",
-     "claudes": {session_id: {"state", "pane_id"}}}
+     "claudes": {session_id: {"state", "pane_id", "name", "label",
+                              "slot", "spawned_by"}},
+     "held": {pane_id: {"state", "name", "label", "slot",
+                        "spawned_by"}}}
+
+Every agent pane is its own row with its own state and key; the
+session only groups them. `claudes` holds the panes an agent session
+reports from, one per pane, the newest report owning it. `held` holds
+panes that keep a key with no agent session behind them: `starting`
+(the launcher listed it, no hook yet) or `off` (its agent exited and
+the pane lives on). They are kept apart so that nothing reading
+`claudes` for session ids ever sees a placeholder.
+
+A pane's `name` is its stable identity, which slots are remembered
+by: the pane option `@agent_name` when a launcher set one, else the
+session name for the session's first agent pane and the pane id for
+any other. `@agent_spawned_by` likewise becomes `spawned_by`, a hint
+for display.
 
 States: starting, idle, working, done, needs_input, error, off. The
-top-level
-state aggregates the per-Claude sub-states by priority
-(needs_input > error > working > done > idle; off when none remain).
-`starting` comes from the launcher, not a hook: `start` lists a session
-as its agent is launched, before any hook can run (a folder-trust dialog
-holds them all back), and `unstart` drops it again if the agent exits
-without a hook ever reporting.
-One Claude is tracked per pane, the newest to report owning it.
-Slot assignment is single-mechanism and remembered: slots.json maps
-session names to slots so a recreated session reclaims its key; a
-live incumbent always wins; new sessions prefer never-remembered
-slots. Assignment runs under a store lock. `slot <session> <n>`
-pins manually.
+top-level `state` and `slot` are kept for readers from before per-pane
+rows: `slot` is the session-named pane's, and `state` aggregates the
+agents by priority (needs_input > error > working > done > idle;
+starting while only launches are pending; off when none remain).
 
-A name is remembered for a day, which covers a reboot. `park
-<session>` vouches for one that is coming back and holds its key for
-a week; `clear <session>` releases it at once. Nothing here knows who
-calls those — a session manager, a script, or you.
+Slot assignment is single-mechanism and remembered: slots.json maps
+names to slots so a recreated pane reclaims its key; a live incumbent
+always wins; new names prefer never-remembered slots. When every key
+is taken, a session's own pane takes one from the newest worker
+holding a key, which carries on as a row without one. `slot <name>
+<n>` pins manually.
+
+A name is remembered for a day, which covers a reboot. `park <name>`
+vouches for one that is coming back and holds its key for a week;
+`clear <name>` releases it at once. Nothing here knows who calls those
+— a session manager, a script, or you.
 """
 
 import contextlib
@@ -60,9 +75,8 @@ EVENT_STATES = {
     "Notification": "needs_input",
 }
 
-# "off": Claude exited cleanly but the tmux session lives on — LED dark,
-# slot stays bound to the tmux session (keys switch to tmux sessions,
-# so bindings shouldn't churn when a Claude restarts).
+# "off": the agent exited cleanly but its pane lives on — LED dark, the
+# key stays bound to the pane's name, so it doesn't churn on a restart.
 # "starting": launched, no hook heard from yet.
 STATES = ("starting", "idle", "working", "done", "needs_input", "error", "off")
 
@@ -123,33 +137,38 @@ def current_tmux_session():
 # whose agent-status extension reports through the same events
 _CLAUDE_CMD = re.compile(r"^(\d+\.\d+\.\d+|claude|node|pi)$")
 
+_PANE_FORMAT = "\t".join(["#{pane_id}", "#{pane_pid}", "#{pane_current_command}",
+                          "#{@agent_name}", "#{@agent_spawned_by}"])
 
-def claude_panes(tmux_session):
-    """pane_id -> whether it looks like a Claude pane."""
+
+def session_panes(tmux_session):
+    """pane_id -> {"agent", "name", "spawned_by"} for the session's
+    panes, or None when tmux can't say (no such session, no server)."""
     try:
         out = subprocess.run(
             ["tmux", "list-panes", "-s", "-t", f"={tmux_session}",
-             "-F", "#{pane_id} #{pane_pid} #{pane_current_command}"],
+             "-F", _PANE_FORMAT],
             capture_output=True, text=True, timeout=5,
         )
     except (subprocess.SubprocessError, OSError):
-        return {}
+        return None
     if out.returncode != 0:
-        return {}
+        return None
     rows = []
     for line in out.stdout.splitlines():
-        pane, _, rest = line.partition(" ")
-        pid, _, cmd = rest.partition(" ")
-        rows.append((pane, pid, cmd.strip()))
+        fields = (line.split("\t") + [""] * 5)[:5]
+        rows.append(tuple(f.strip() for f in fields))
     listing = ""
     # only when some pane doesn't name an agent: it costs a ps listing
-    if not all(_CLAUDE_CMD.match(cmd) for _, _, cmd in rows):
+    if not all(_CLAUDE_CMD.match(cmd) for _, _, cmd, _, _ in rows):
         with contextlib.suppress(subprocess.SubprocessError, OSError):
             listing = subprocess.run(
                 ["ps", "-A", "-o", "ppid=,comm="],
                 capture_output=True, text=True, timeout=5,
             ).stdout
-    return agent_panes(rows, listing)
+    agents = agent_panes([(p, pid, cmd) for p, pid, cmd, _, _ in rows], listing)
+    return {p: {"agent": agents[p], "name": name, "spawned_by": by}
+            for p, _, _, name, by in rows}
 
 
 def agent_panes(rows, listing):
@@ -168,16 +187,17 @@ def agent_panes(rows, listing):
             for pane, pid, cmd in rows}
 
 
-# when several Claudes share a tmux session, the entry shows the
-# highest-priority state among them
+# the order a session's top-level state picks from its agents
 STATE_PRIORITY = ("needs_input", "error", "working", "done", "idle")
 
 
-def aggregate(claudes):
+def aggregate(claudes, held=None):
     states = {c.get("state") for c in claudes.values()}
     for s in STATE_PRIORITY:
         if s in states:
             return s
+    if any(h.get("state") == "starting" for h in (held or {}).values()):
+        return "starting"
     return "off"
 
 
@@ -190,15 +210,48 @@ def make_label(tmux_session, cwd):
     return os.path.basename(cwd or "") or tmux_session
 
 
+def pane_label(tmux_session, name, cwd):
+    """A pane's row label: the session's own pane reads as the session,
+    a worker by its part of the name after the session's."""
+    if name == tmux_session:
+        return make_label(tmux_session, cwd)
+    prefix = f"{tmux_session}-"
+    return name[len(prefix):] if name.startswith(prefix) else name
+
+
+def pane_items(entry):
+    """(pane_id, row) for every pane record, agents and held panes."""
+    return [*((r.get("pane_id"), r) for r in (entry.get("claudes") or {}).values()),
+            *(entry.get("held") or {}).items()]
+
+
+def rows_of(entry):
+    return [r for _, r in pane_items(entry)]
+
+
+def pane_rows(entry, pane):
+    return [r for p, r in pane_items(entry) if p == pane]
+
+
+def pane_name(entry, tmux_session, pane, info):
+    """The launcher's name for the pane, else the session's own name if
+    no other pane in it holds that, else the pane id."""
+    if info.get("name"):
+        return info["name"]
+    if not any(r.get("name") == tmux_session for p, r in pane_items(entry) if p != pane):
+        return tmux_session
+    return pane
+
+
 SLOTS_FILE = os.path.join(STATE_DIR, "slots.json")
 LOCK_DIR = os.path.join(STATE_DIR, ".lock")
 # Slot memory has two tiers, because nothing in tmux distinguishes a
-# session that is coming back from one that is simply gone. By default a
-# name is remembered just long enough to survive a reboot; `park` vouches
-# for one that will return and holds its key far longer. Whoever knows
-# the difference says so — amx parks a session it shuts
-# down and clears one it wraps — but the verbs are generic and this file
-# stays ignorant of who called them.
+# pane that is coming back from one that is simply gone. By default a
+# name is remembered just long enough to survive a reboot; `park`
+# vouches for one that will return and holds its key far longer. Whoever
+# knows the difference says so — amx parks what it shuts down and clears
+# what it wraps — but the verbs are generic and this file stays ignorant
+# of who called them.
 SLOT_MEMORY_HOURS = 24
 PARKED_MEMORY_DAYS = 7
 
@@ -244,6 +297,7 @@ def read_slot_memory():
 
 
 def write_slot_memory(mem):
+    os.makedirs(STATE_DIR, exist_ok=True)
     tmp = f"{SLOTS_FILE}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
         json.dump(mem, f)
@@ -253,7 +307,7 @@ def write_slot_memory(mem):
 def prune_memory(mem):
     """Drop memories past their tier's limit. Parked names outlive
     ordinary ones; everything is timestamped, so nothing here has to
-    guess whether a session is alive."""
+    guess whether a pane is alive."""
     now = time.time()
     kept = {}
     for name, e in mem.items():
@@ -265,22 +319,44 @@ def prune_memory(mem):
 
 
 def remember_slot(name, slot):
-    """Persist name -> slot so a recreated session reclaims its key.
-    Called from live events, so it also drops any `park`: the session
-    is back, and a later disappearance should be vouched for afresh."""
-    if not slot:
+    """Persist name -> slot so a recreated pane reclaims its key.
+    Called from live events, so it also drops any `park`: the pane is
+    back, and a later disappearance should be vouched for afresh."""
+    # a pane id is no identity to come back to: tmux numbers panes from
+    # %0 again after a server restart
+    if not slot or name.startswith("%"):
         return
     mem = read_slot_memory()
     mem[name] = {"slot": slot, "ts": int(time.time())}
     write_slot_memory(prune_memory(mem))
 
 
+def per_pane(entry):
+    """Whether an entry has per-pane rows; one from before them holds
+    only its top-level slot and state."""
+    return any("name" in r for r in rows_of(entry))
+
+
+def live_slots(entries):
+    """slot -> (session, name) for every key a live row holds."""
+    held = {}
+    for e in entries.values():
+        if not per_pane(e):
+            if e.get("slot"):
+                held[e["slot"]] = (e["tmux_session"], e["tmux_session"])
+            continue
+        for r in rows_of(e):
+            if r.get("slot"):
+                held[r["slot"]] = (e["tmux_session"], r.get("name"))
+    return held
+
+
 def park_slot(name):
     """Vouch for a name that is going away but coming back. Uses the
-    live entry's slot when memory doesn't already hold one."""
+    live row's slot when memory doesn't already hold one."""
     mem = read_slot_memory()
-    entry = mem.get(name) or {}
-    slot = entry.get("slot") or (read_all().get(name) or {}).get("slot")
+    slot = (mem.get(name) or {}).get("slot") or next(
+        (s for s, (_, n) in live_slots(read_all()).items() if n == name), None)
     if not slot:
         return None
     mem[name] = {"slot": slot, "ts": int(time.time()), "park": True}
@@ -294,29 +370,89 @@ def forget_slot(name):
         write_slot_memory(mem)
 
 
-def assign_slot(tmux_session, entries):
-    """A live incumbent always keeps its slot; a returning session
-    reclaims its remembered one if free. New sessions fill the right
-    half before spilling left: within each half, prefer
-    never-remembered slots, then take over the stalest memory — a
-    dead session's reservation never pushes a new session to the
-    other half."""
-    live_taken = {e.get("slot") for e in entries.values()
-                  if e.get("tmux_session") != tmux_session}
+def assign_slot(name, entries, primary=False):
+    """A live incumbent always keeps its slot; a returning name reclaims
+    its remembered one if free. New names fill the right half before
+    spilling left: within each half, prefer never-remembered slots, then
+    take over the stalest memory — a dead pane's reservation never
+    pushes a new one to the other half. With every key taken, a
+    session's own pane takes the newest worker's (the highest slot a
+    worker holds); a worker goes without."""
+    live = {s: owner for s, owner in live_slots(entries).items() if owner[1] != name}
     mem = read_slot_memory()
-    remembered = (mem.get(tmux_session) or {}).get("slot")
-    if remembered and remembered not in live_taken:
+    remembered = (mem.get(name) or {}).get("slot")
+    if remembered and remembered not in live:
         return remembered
     reserved = {v["slot"]: v.get("ts", 0)
-                for k, v in mem.items() if k != tmux_session and "slot" in v}
+                for k, v in mem.items() if k != name and "slot" in v}
     for lo, hi in ((1, LEFT_FIRST_SLOT - 1), (LEFT_FIRST_SLOT, MAX_SLOTS)):
-        free = [n for n in range(lo, hi + 1) if n not in live_taken]
+        free = [n for n in range(lo, hi + 1) if n not in live]
         unreserved = [n for n in free if n not in reserved]
         if unreserved:
             return unreserved[0]
         if free:
             return min(free, key=lambda n: reserved[n])  # stalest memory
-    return None  # more sessions than slots: tracked, unlit
+    if primary:
+        workers = [s for s, (session, n) in live.items() if n != session]
+        if workers:
+            slot = max(workers)
+            session, worker = live[slot]
+            for r in rows_of(entries[session]):
+                if r.get("name") == worker and r.get("slot") == slot:
+                    r["slot"] = None
+            if session != name:  # the caller writes its own entry
+                write(entries[session])
+            return slot
+    return None  # more panes than slots: tracked, no key
+
+
+def place(entry, tmux_session, entries, pane, info, cwd, previous=None):
+    """A pane record's identity fields: name, label, spawned_by, slot.
+    `previous` is the pane's last record, whose key it keeps when its
+    name hasn't changed."""
+    name = pane_name(entry, tmux_session, pane, info)
+    row = {"name": name, "label": pane_label(tmux_session, name, cwd)}
+    if info.get("spawned_by"):
+        row["spawned_by"] = info["spawned_by"]
+    if previous and previous.get("name") == name and previous.get("slot"):
+        row["slot"] = previous["slot"]
+    else:
+        row["slot"] = assign_slot(name, entries, primary=name == tmux_session)
+    remember_slot(name, row["slot"])
+    return row
+
+
+def settle(entry, tmux_session):
+    """Recompute the top-level fields older readers rely on."""
+    claudes = entry.setdefault("claudes", {})
+    held = entry.setdefault("held", {})
+    entry["state"] = aggregate(claudes, held)
+    own = next((r.get("slot") for r in rows_of(entry) if r.get("name") == tmux_session), None)
+    if own:
+        entry["slot"] = own
+    entry.setdefault("label", make_label(tmux_session, None))
+
+
+def migrate(entry, tmux_session):
+    """An entry from before per-pane rows: its session slot belongs to
+    the session's own pane, the first agent in it."""
+    claudes = entry.get("claudes")
+    if claudes is None:
+        claudes = {}
+        if entry.get("session_id") and entry.get("state") not in (None, "off"):
+            claudes[entry["session_id"]] = {"state": entry["state"],
+                                            "pane_id": entry.get("pane_id")}
+        entry.pop("session_id", None)
+        entry.pop("pane_id", None)
+        entry["claudes"] = claudes
+    entry.setdefault("held", {})
+    if claudes and not per_pane(entry):
+        first = next(iter(claudes.values()))
+        first.update(name=tmux_session, label=entry.get("label") or tmux_session,
+                     slot=entry.get("slot"))
+        for c in claudes.values():
+            if c is not first:
+                c.update(name=c.get("pane_id"), label=c.get("pane_id"), slot=None)
 
 
 def cmd_event():
@@ -331,6 +467,8 @@ def cmd_event():
 
     caller_id = hook.get("session_id") or "unknown"
     caller_pane = os.environ.get("TMUX_PANE")
+    if not caller_pane:
+        return 0  # rows are per pane
 
     if event == "Notification":
         # Claude Code also sends idle "waiting for your input"
@@ -343,22 +481,61 @@ def cmd_event():
                            caller_pane)
 
 
+def prune(entry, panes, keep=None):
+    """Drop rows whose pane has gone. A pane that lives on without its
+    agent keeps its row and key as an error: the agent died without a
+    SessionEnd (amx drops its pane to a shell), and its last state
+    would otherwise read as busy for ever."""
+    if panes is None:
+        return
+    for sid in list(entry["claudes"]):
+        if sid == keep:
+            continue
+        info = panes.get(entry["claudes"][sid].get("pane_id"))
+        if info is None:
+            del entry["claudes"][sid]
+        elif not info["agent"]:
+            entry["claudes"][sid]["state"] = "error"
+    for pane in list(entry["held"]):
+        if pane not in panes:
+            del entry["held"][pane]
+
+
+def take_pane(entry, pane, keep=None):
+    """Clear the pane's records for a new owner, returning the last one,
+    whose key the new owner keeps."""
+    previous = entry["claudes"].get(keep) if keep else None
+    for sid in list(entry["claudes"]):
+        if sid != keep and entry["claudes"][sid].get("pane_id") == pane:
+            previous = previous or entry["claudes"][sid]
+            del entry["claudes"][sid]
+    held = entry["held"].pop(pane, None)
+    return previous or held
+
+
 def apply_event(event, hook, tmux_session, caller_id, caller_pane):
     entries = read_all()
     entry = entries.get(tmux_session)
+    panes = session_panes(tmux_session)
 
     if event == "SessionEnd":
         if not entry:
             return 0
-        claudes = entry.get("claudes") or {}
-        claudes.pop(caller_id, None)
-        entry["claudes"] = claudes
-        others = [p for p, is_claude in claude_panes(tmux_session).items()
-                  if is_claude and p != caller_pane]
-        if claudes:
-            entry["state"] = aggregate(claudes)
-        elif not others:
-            entry["state"] = "off"  # slot stays bound to the tmux session
+        migrate(entry, tmux_session)
+        gone = entry["claudes"].pop(caller_id, None)
+        # the pane lives on (amx drops it to a shell): it keeps its key, dark
+        if gone and gone.get("pane_id") and (panes is None or gone["pane_id"] in panes):
+            held = {k: v for k, v in gone.items() if k != "pane_id"}
+            held["state"] = "off"
+            entry["held"][gone["pane_id"]] = held
+        prune(entry, panes)
+        settle(entry, tmux_session)
+        if entry["state"] == "off":
+            # an agent that hasn't reported yet still counts as running
+            others = [p for p, info in (panes or {}).items()
+                      if info["agent"] and p != caller_pane]
+            if others:
+                entry["state"] = "idle"
         write(entry)
         return 0
 
@@ -367,56 +544,48 @@ def apply_event(event, hook, tmux_session, caller_id, caller_pane):
         return 0
 
     if entry is None:
-        entry = {"tmux_session": tmux_session,
-                 "slot": assign_slot(tmux_session, entries)}
-    claudes = entry.get("claudes")
-    if claudes is None:
-        claudes = {}
-        # migrate a single-owner entry from before per-Claude states
-        if entry.get("session_id") and entry.get("state") not in (None, "off"):
-            claudes[entry["session_id"]] = {"state": entry["state"],
-                                            "pane_id": entry.get("pane_id")}
-        entry.pop("session_id", None)
-        entry.pop("pane_id", None)
-    claudes[caller_id] = {"state": state, "pane_id": caller_pane}
-    # A pane hosts one Claude, so the newest report owns it. Drop
-    # Claudes whose pane no longer runs one (crashed/replaced), and any
-    # earlier occupant of the caller's own pane: a nested `claude -p`
-    # inherits TMUX_PANE and reports under its own session id, and tools
-    # that spawn them tend to kill them, so no SessionEnd ever arrives
-    # to clear them. Left to accumulate they also hold the pane's state
-    # at whatever they died mid-turn on.
-    panes = claude_panes(tmux_session)
-    for sid in list(claudes):
-        if sid == caller_id:
-            continue
-        pane = claudes[sid].get("pane_id")
-        if pane == caller_pane or not (pane and panes.get(pane)):
-            del claudes[sid]
-    entry["claudes"] = claudes
+        entry = {"tmux_session": tmux_session}
+    migrate(entry, tmux_session)
+    entries[tmux_session] = entry
+    # A pane hosts one agent, so the newest report owns it: an earlier
+    # occupant of the caller's pane goes. A nested `claude -p` inherits
+    # TMUX_PANE and reports under its own session id, and tools that
+    # spawn them tend to kill them, so no SessionEnd ever arrives to
+    # clear them.
+    previous = take_pane(entry, caller_pane, keep=caller_id)
+    prune(entry, panes, keep=caller_id)
+    info = (panes or {}).get(caller_pane) or {}
+    row = place(entry, tmux_session, entries, caller_pane, info, hook.get("cwd"), previous)
+    entry["claudes"][caller_id] = {"state": state, "pane_id": caller_pane, **row}
     entry["label"] = make_label(tmux_session, hook.get("cwd"))
-    entry["state"] = aggregate(claudes)
-    remember_slot(tmux_session, entry.get("slot"))
+    settle(entry, tmux_session)
     write(entry)
     return 0
 
 
 def cmd_start():
-    """List the current tmux session as its agent launches. Only a
-    session with no entry gets one: anything already there is at least
-    as current, and a hook will move it on."""
+    """List the calling pane as its agent launches. A pane some agent
+    already runs in is left alone: a nested `claude -p` launched from
+    inside it inherits the pane, and the agent there owns it."""
     tmux_session = current_tmux_session()
-    if tmux_session is None:
+    pane = os.environ.get("TMUX_PANE")
+    if tmux_session is None or not pane:
         return 0
     with store_lock():
         entries = read_all()
-        if tmux_session in entries:
+        panes = session_panes(tmux_session)
+        info = (panes or {}).get(pane) or {}
+        if info.get("agent"):
             return 0
-        entry = {"tmux_session": tmux_session,
-                 "slot": assign_slot(tmux_session, entries),
-                 "label": make_label(tmux_session, os.getcwd()),
-                 "state": "starting"}
-        remember_slot(tmux_session, entry["slot"])
+        entry = entries.get(tmux_session) or {"tmux_session": tmux_session,
+                                              "label": make_label(tmux_session, os.getcwd())}
+        migrate(entry, tmux_session)
+        entries[tmux_session] = entry
+        previous = take_pane(entry, pane)  # no agent runs there: it's stale
+        prune(entry, panes)
+        row = place(entry, tmux_session, entries, pane, info, os.getcwd(), previous)
+        entry["held"][pane] = {"state": "starting", **row}
+        settle(entry, tmux_session)
         write(entry)
     return 0
 
@@ -424,31 +593,53 @@ def cmd_start():
 def cmd_unstart():
     """The agent launched by `start` has exited. If no hook ever
     reported (the folder was refused, or it was `claude --version`),
-    drop the entry rather than leave it starting forever."""
+    take the pane back off the list, and the session if nothing else
+    in it is listed."""
     tmux_session = current_tmux_session()
+    pane = os.environ.get("TMUX_PANE")
     if tmux_session is None:
         return 0
     with store_lock():
         entry = read_all().get(tmux_session)
-        if entry and entry.get("state") == "starting":
+        if not entry:
+            return 0
+        held = entry.get("held") or {}
+        if (held.get(pane) or {}).get("state") == "starting":
+            del held[pane]
+        elif "held" in entry or entry.get("state") != "starting":
+            return 0  # a hook has moved it on
+        if not entry.get("claudes") and not held:
             with contextlib.suppress(OSError):
                 os.remove(state_path(tmux_session))
+            return 0
+        settle(entry, tmux_session)
+        write(entry)
     return 0
 
 
-def cmd_set(tmux_session, state):
+def cmd_set(tmux_session, state, pane=None):
+    """Set a pane's state, or with no pane the session's top-level one
+    (as readers from before per-pane rows ask)."""
     if state not in STATES:
         print(f"unknown state {state!r}, want one of {', '.join(STATES)}",
               file=sys.stderr)
         return 1
     with store_lock():
         entries = read_all()
-        entry = entries.get(tmux_session) or {
-            "tmux_session": tmux_session,
-            "slot": assign_slot(tmux_session, entries),
-            "label": tmux_session,
-        }
-        entry["state"] = state
+        entry = entries.get(tmux_session)
+        if pane:
+            rows = pane_rows(entry or {}, pane)
+            if not rows:
+                print(f"no pane {pane} listed in {tmux_session!r}", file=sys.stderr)
+                return 1
+            for r in rows:
+                r["state"] = state
+            settle(entry, tmux_session)
+        else:
+            entry = entry or {"tmux_session": tmux_session,
+                              "slot": assign_slot(tmux_session, entries, primary=True),
+                              "label": tmux_session}
+            entry["state"] = state
         write(entry)
     return 0
 
@@ -461,73 +652,109 @@ SLOT_KEYS = ["Y", "U", "I", "O", "P", "\\", "H", "J", "K", "L", ";",
              "Z", "X", "C", "V", "B"]
 
 
+def slot_key(slot):
+    return SLOT_KEYS[slot - 1] if slot and slot <= len(SLOT_KEYS) else "-"
+
+
 def cmd_list():
+    """Sessions by their own pane's key, each with its other panes
+    indented beneath."""
     entries = sorted(read_all().values(), key=lambda e: e.get("slot") or 99)
     for e in entries:
-        slot = e.get("slot")
-        key = SLOT_KEYS[slot - 1] if slot and slot <= len(SLOT_KEYS) else "-"
-        print(f"{key:>2}  {e['state']:<11} "
-              f"{e['tmux_session']}  ({e.get('label', '')})")
+        session = e["tmux_session"]
+        own = next((r for r in rows_of(e) if r.get("name") == session), None)
+        if own or not per_pane(e):
+            head = own or e
+            print(f"{slot_key(head.get('slot')):>2}  {head.get('state', 'off'):<11} "
+                  f"{session}  ({e.get('label', '')})")
+        else:
+            print(f"{'':>2}  {'':<11} {session}")
+        for r in rows_of(e):
+            if r is own or "name" not in r:
+                continue
+            by = f"  ← {r['spawned_by']}" if r.get("spawned_by") else ""
+            print(f"{slot_key(r.get('slot')):>2}    {r.get('state', 'off'):<11} "
+                  f"{r.get('label') or r['name']}{by}")
     return 0
 
 
-def cmd_demote(tmux_session):
-    """`done` back to `idle`, for a session the user is now looking at.
-    Per-Claude sub-states too: the top-level state is only their
-    aggregate, so leaving one at `done` would have the next event from a
-    sibling revive it. Only a still-done entry demotes — a hook may have
-    moved the session on since whoever asked last looked."""
+def cmd_demote(tmux_session, pane=None):
+    """`done` back to `idle`, for a pane (or with no pane, a session)
+    the user is now looking at. Only a still-done row demotes — a hook
+    may have moved it on since whoever asked last looked."""
     with store_lock():
         entry = read_all().get(tmux_session)
-        if not entry or entry.get("state") != "done":
+        if not entry:
             return 0
-        for claude in (entry.get("claudes") or {}).values():
-            if claude.get("state") == "done":
-                claude["state"] = "idle"
-        entry["state"] = "idle"
+        changed = False
+        for r in pane_rows(entry, pane) if pane else rows_of(entry):
+            if r.get("state") == "done":
+                r["state"] = "idle"
+                changed = True
+        if not pane and entry.get("state") == "done":
+            entry["state"] = "idle"
+            changed = True
+        if changed:
+            if per_pane(entry):
+                settle(entry, tmux_session)
+            write(entry)
+    return 0
+
+
+def cmd_drop(tmux_session, pane=None):
+    """Forget a pane, or a tmux session, that has gone away, keeping its
+    slot memory — `clear` is the one that releases the key as well."""
+    with store_lock():
+        if not pane:
+            with contextlib.suppress(OSError):
+                os.remove(state_path(tmux_session))
+            return 0
+        entry = read_all().get(tmux_session)
+        if not entry:
+            return 0
+        migrate(entry, tmux_session)
+        take_pane(entry, pane)
+        settle(entry, tmux_session)
         write(entry)
     return 0
 
 
-def cmd_drop(tmux_session):
-    """Forget a tmux session that has gone away, keeping its slot
-    memory — `clear` is the one that releases the key as well."""
+def cmd_park(name):
+    """Hold a name's key past the ordinary window, for a pane or
+    session that is going away but coming back."""
     with store_lock():
-        with contextlib.suppress(OSError):
-            os.remove(state_path(tmux_session))
-    return 0
-
-
-def cmd_park(tmux_session):
-    """Hold a session's key past the ordinary window, for one that is
-    going away but coming back."""
-    with store_lock():
-        slot = park_slot(tmux_session)
+        slot = park_slot(name)
     if slot is None:
-        print(f"no slot known for {tmux_session!r} — nothing to park",
-              file=sys.stderr)
+        print(f"no slot known for {name!r} — nothing to park", file=sys.stderr)
         return 1
-    print(f"{tmux_session} parked on slot {slot}")
+    print(f"{name} parked on slot {slot}")
     return 0
 
 
-def cmd_clear(tmux_session=None):
+def cmd_clear(name=None):
+    """Release a name's key at once: its memory, its live row's key,
+    and the whole entry when the name is a session's."""
     with store_lock():
-        if tmux_session:
-            try:
-                os.remove(state_path(tmux_session))
-            except OSError:
-                pass
-            forget_slot(tmux_session)
-        elif os.path.isdir(STATE_DIR):
-            for name in os.listdir(STATE_DIR):
-                if name.endswith(".json") or name == "slots.json":
-                    os.remove(os.path.join(STATE_DIR, name))
+        if not name:
+            if os.path.isdir(STATE_DIR):
+                for f in os.listdir(STATE_DIR):
+                    if f.endswith(".json"):
+                        os.remove(os.path.join(STATE_DIR, f))
+            return 0
+        with contextlib.suppress(OSError):
+            os.remove(state_path(name))
+        forget_slot(name)
+        for e in read_all().values():
+            rows = [r for r in rows_of(e) if r.get("name") == name and r.get("slot")]
+            for r in rows:
+                r["slot"] = None
+            if rows:
+                write(e)
     return 0
 
 
-def cmd_slot(tmux_session, slot):
-    """Manually place a session on a key (persisted)."""
+def cmd_slot(name, slot):
+    """Manually place a name on a key (persisted)."""
     try:
         slot = int(slot)
         assert 1 <= slot <= MAX_SLOTS
@@ -536,18 +763,25 @@ def cmd_slot(tmux_session, slot):
         return 1
     with store_lock():
         entries = read_all()
+        holder = live_slots(entries).get(slot)
+        if holder and holder[1] != name:
+            print(f"slot {slot} is held by live {holder[1]!r} — clear it first",
+                  file=sys.stderr)
+            return 1
+        remember_slot(name, slot)
         for e in entries.values():
-            if e.get("slot") == slot and e["tmux_session"] != tmux_session:
-                print(f"slot {slot} is held by live session "
-                      f"{e['tmux_session']!r} — clear it first",
-                      file=sys.stderr)
-                return 1
-        remember_slot(tmux_session, slot)
-        entry = entries.get(tmux_session)
-        if entry:
-            entry["slot"] = slot
-            write(entry)
-    print(f"{tmux_session} -> slot {slot}")
+            if not per_pane(e):
+                if e["tmux_session"] == name:
+                    e["slot"] = slot
+                    write(e)
+                continue
+            rows = [r for r in rows_of(e) if r.get("name") == name]
+            for r in rows:
+                r["slot"] = slot
+            if rows:
+                settle(e, e["tmux_session"])
+                write(e)
+    print(f"{name} -> slot {slot}")
     return 0
 
 
@@ -563,23 +797,23 @@ def main():
         return cmd_start()
     if cmd == "unstart" and not rest:
         return cmd_unstart()
-    if cmd == "set" and len(rest) == 2:
+    if cmd == "set" and len(rest) in (2, 3):
         return cmd_set(*rest)
     if cmd == "list":
         return cmd_list()
-    if cmd == "clear":
+    if cmd == "clear" and len(rest) <= 1:
         return cmd_clear(rest[0] if rest else None)
-    if cmd == "demote" and len(rest) == 1:
-        return cmd_demote(rest[0])
-    if cmd == "drop" and len(rest) == 1:
-        return cmd_drop(rest[0])
+    if cmd == "demote" and len(rest) in (1, 2):
+        return cmd_demote(*rest)
+    if cmd == "drop" and len(rest) in (1, 2):
+        return cmd_drop(*rest)
     if cmd == "park" and len(rest) == 1:
         return cmd_park(rest[0])
     if cmd == "slot" and len(rest) == 2:
         return cmd_slot(*rest)
-    print("usage: agent-status event|start|unstart|set <session> <state>|list"
-          "|clear [session]|drop <session>|demote <session>"
-          "|park <session>|slot <session> <n>",
+    print("usage: agent-status event|start|unstart|list"
+          "|set <session> <state> [pane]|demote <session> [pane]"
+          "|drop <session> [pane]|clear [name]|park <name>|slot <name> <n>",
           file=sys.stderr)
     return 1
 
