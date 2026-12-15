@@ -41,7 +41,9 @@ import subprocess
 import sys
 import time
 
-STATE_DIR = os.path.expanduser("~/.local/state/agent-status")
+# AGENT_STATUS_DIR points tests (or a second store) somewhere else
+STATE_DIR = os.environ.get("AGENT_STATUS_DIR") or os.path.expanduser(
+    "~/.local/state/agent-status")
 # 1-17 right half; 18-33 left-half spillover, used only when full. The
 # keys are the board's, minus the modifiers in among them — the switcher
 # is typed into, so a key you can't type is a slot you can't reach.
