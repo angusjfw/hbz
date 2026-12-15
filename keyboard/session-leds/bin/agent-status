@@ -129,17 +129,43 @@ def claude_panes(tmux_session):
     try:
         out = subprocess.run(
             ["tmux", "list-panes", "-s", "-t", f"={tmux_session}",
-             "-F", "#{pane_id} #{pane_current_command}"],
+             "-F", "#{pane_id} #{pane_pid} #{pane_current_command}"],
             capture_output=True, text=True, timeout=5,
         )
     except (subprocess.SubprocessError, OSError):
         return {}
-    panes = {}
-    if out.returncode == 0:
-        for line in out.stdout.splitlines():
-            pane, _, cmd = line.partition(" ")
-            panes[pane] = bool(_CLAUDE_CMD.match(cmd.strip()))
-    return panes
+    if out.returncode != 0:
+        return {}
+    rows = []
+    for line in out.stdout.splitlines():
+        pane, _, rest = line.partition(" ")
+        pid, _, cmd = rest.partition(" ")
+        rows.append((pane, pid, cmd.strip()))
+    listing = ""
+    # only when some pane doesn't name an agent: it costs a ps listing
+    if not all(_CLAUDE_CMD.match(cmd) for _, _, cmd in rows):
+        with contextlib.suppress(subprocess.SubprocessError, OSError):
+            listing = subprocess.run(
+                ["ps", "-A", "-o", "ppid=,comm="],
+                capture_output=True, text=True, timeout=5,
+            ).stdout
+    return agent_panes(rows, listing)
+
+
+def agent_panes(rows, listing):
+    """pane_id -> whether an agent runs there, from (pane_id, pane_pid,
+    pane_current_command) rows and a `ps -o ppid=,comm=` listing. A
+    wrapper shell keeps the pane's foreground process group, so tmux
+    names the shell (amx runs agents under /bin/sh, which is bash on
+    macOS) and the agent only shows up as its child. macOS gives `comm`
+    as a path when the process ran by one."""
+    children = {}
+    for line in listing.splitlines():
+        ppid, _, comm = line.strip().partition(" ")
+        children.setdefault(ppid, []).append(comm.strip().rsplit("/", 1)[-1])
+    return {pane: bool(_CLAUDE_CMD.match(cmd))
+            or any(_CLAUDE_CMD.match(c) for c in children.get(pid, ()))
+            for pane, pid, cmd in rows}
 
 
 # when several Claudes share a tmux session, the entry shows the
