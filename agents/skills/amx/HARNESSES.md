@@ -57,18 +57,12 @@ Read this when Claude is the chosen harness, not as a reason to choose it.
 
 ## pi
 
-- Models: read `defaultModel`, `defaultThinkingLevel` and
-  `enabledModels` from `~/.pi/agent/settings.json` before the first pi
-  spawn, regardless of the manager's harness (`pi --list-models <search>`
-  expands a glob). If settings are absent, use `--model default`.
-  The set changes often, so
-  there is no fixed table:
-  - Most work → the default model.
-  - Design, debugging, review → the strongest enabled model.
-  - Mechanical, mostly invoking a skill → a small or local model.
-  - If the names don't make the ranking obvious, use `--model default` and
-    say so. Don't switch to another harness for a model
-    you recognise.
+- Models: spawn with `--model default` and let pi start on the default
+  from `~/.pi/agent/settings.json` (`defaultModel`), regardless of the
+  manager's harness. Use `--model <id>` only when the user named that
+  model. Don't rank models against the task yourself: picking a "stronger"
+  model by name is how sessions end up slow and expensive, and the default
+  is already the workhorse.
 - Effort is pi's thinking level (`off`, `minimal`, `low`, `medium`,
   `high`, `xhigh`, `max`), passed as `--effort` to `amx`. Same sizing as
   Claude.
