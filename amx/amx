@@ -521,6 +521,10 @@ def launch_line(harness, sid, model=None, effort=None, name=None, brief=None, ag
     parts += list(agent_args)
     line = " ".join(shlex.quote(p) for p in parts)
     if brief:
+        # pi takes the next token after an extension flag it hasn't registered yet as that flag's
+        # value (and drops it if the flag turns out to be boolean), so the brief needs --
+        if harness == "pi":
+            line += " --"
         line += f' "$(cat {shlex.quote(str(brief))})"'
     return line
 

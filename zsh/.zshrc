@@ -153,8 +153,9 @@ claude() { _agent_listed command claude "$@"; }
 # a shell from before pi was a function still has it as an alias, which would
 # expand inside the definition on a re-source
 unalias pi 2>/dev/null
-# pi sessions open a control socket, so other pi sessions can message them
-pi() { _agent_listed command pi --session-control "$@"; }
+# pi sessions open a control socket, so other pi sessions can message them.
+# The flag goes last: pi's parser takes the token after an extension flag as its value.
+pi() { _agent_listed command pi "$@" --session-control; }
 
 # amx: when an agent exits, its pane becomes this shell with the resume command typed
 [[ -n $AMX_RESUME ]] && print -z -- "$AMX_RESUME"

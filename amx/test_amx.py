@@ -372,7 +372,7 @@ class AdapterTests(unittest.TestCase):
 
     def test_lines(self):
         self.assertEqual(self.cm.launch_line("pi", "u1", None, "low", "e-w", "/b f.md"),
-                         "pi --session-id u1 --thinking low --name e-w \"$(cat '/b f.md')\"")
+                         "pi --session-id u1 --thinking low --name e-w -- \"$(cat '/b f.md')\"")
         self.assertEqual(self.cm.resume_line("claude", "u1", "high"), "claude --effort high --resume u1")
         self.assertEqual(self.cm.resume_line("claude", "u1", None, "e-w"), "claude --resume u1 --name e-w")
         self.assertEqual(self.cm.launch_line("claude", "u1", "opus", "low", "e"),
@@ -380,6 +380,9 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.cm.resume_line("pi", "u1", "high"), "pi --session-id u1")
         self.assertEqual(self.cm.launch_line("pi", "u1", agent_args=["--session-control"]),
                          "pi --session-id u1 --session-control")
+        # pi's unknown-flag parsing takes the token after an extension flag as its value
+        self.assertEqual(self.cm.launch_line("pi", "u1", brief="/b.md", agent_args=["--session-control"]),
+                         "pi --session-id u1 --session-control -- \"$(cat /b.md)\"")
         self.assertEqual(self.cm.resume_line("pi", "u1", agent_args=["--session-control"]),
                          "pi --session-id u1 --session-control")
 

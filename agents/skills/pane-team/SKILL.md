@@ -69,13 +69,15 @@ A pane or window the user asked for goes into the current tmux session
 
 ```bash
 tmux split-window -d -P -F '#{pane_id}' -c "$cwd" \
-  "<agent> --name $name \"\$(cat $brief_file)\""
+  "<agent> --name $name -- \"\$(cat $brief_file)\""
 ```
 
 where `<agent>` is your own CLI, not a pick from a menu: run `amx whoami`
 and use its `harness=` (`pi` in a pi session). Use another harness only
-when the user names one. Add `--session-control` to pi only
-when its optional messaging extension is available and needed.
+when the user names one. Add `--session-control` before the `--` on pi
+only when its optional messaging extension is available and needed: pi
+treats the token after an extension flag as that flag's value, so a brief
+placed straight after `--session-control` is swallowed and never sent.
 
 - Split beside your own pane, or use `new-window -d` when the window is full.
   Check the layout first (`tmux list-panes -F '#{pane_id} #{pane_current_command}'`).
