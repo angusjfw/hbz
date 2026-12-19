@@ -84,18 +84,21 @@ error).
   nothing needs it running otherwise
 
 New machine (macOS): `make common agent-deck-daemon`, flash the
-firmware. Windows/WSL: `make agent-deck-windows`, flash the firmware,
-and a logon task starts the daemon. No accessibility or automation
-permissions needed — the switcher is one registered chord, not a tap,
-and nothing reads the OS keyboard.
+firmware. Windows/WSL: `make agent-deck-windows`, flash the firmware;
+it registers the `agent-deck` logon task that starts the daemon. No
+accessibility or automation permissions needed — the switcher is one
+registered chord, not a tap, and nothing reads the OS keyboard.
 
 ##### 🚀 Run
 macOS: `make agent-deck-daemon` builds it, installs the launchd agent
 and starts it (logs to `~/.local/state/agent-status/agent-deck.log`).
-Windows: `make agent-deck-windows` builds the native binary and installs
-it to `%USERPROFILE%\.local\bin`; the `agent-deck` logon task starts it
-at login. It runs with no window — the daemon hides its console — and
-logs to `%USERPROFILE%\.local\state\agent-status\agent-deck.log`.
+Windows: `make agent-deck-windows` builds the native binary, installs
+it to `%USERPROFILE%\.local\bin` and registers the `agent-deck` logon
+task from `windows/agent-deck-task.xml`, leaving an existing task
+alone. Since Windows won't replace a running exe, it stops the task
+around the install and starts it again after. It runs with no
+window — the daemon hides its console — and logs to
+`%USERPROFILE%\.local\state\agent-status\agent-deck.log`.
 Either way `agent-status list` shows tracked sessions;
 `set`/`slot`/`clear` for manual control.
 

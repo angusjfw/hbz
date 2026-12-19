@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Logon task for the Windows build of agent-deck. `install-task.ps1`
+     fills in __USER__ and __HOME__ and re-saves it as UTF-16, which is
+     the only encoding the scheduler's XML importer accepts. -->
+<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>agent-deck session LED daemon</Description>
+    <URI>\agent-deck</URI>
+  </RegistrationInfo>
+  <Principals>
+    <Principal id="Author">
+      <UserId>__USER__</UserId>
+      <LogonType>InteractiveToken</LogonType>
+    </Principal>
+  </Principals>
+  <Settings>
+    <!-- one daemon owns the HID interface: a second must not start -->
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <!-- a daemon runs until stopped; the default 3-day limit would end it -->
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>
+  </Settings>
+  <Triggers>
+    <LogonTrigger>
+      <UserId>__USER__</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Actions Context="Author">
+    <Exec>
+      <Command>__HOME__\.local\bin\agent-deck.exe</Command>
+    </Exec>
+  </Actions>
+</Task>

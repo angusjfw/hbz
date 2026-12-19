@@ -73,6 +73,10 @@ agent-deck: ## Build + install the direct-HID session LED daemon (needs rust)
 agent-deck-windows: ## Cross-build + install the daemon as a native Windows binary (from WSL)
 	cd ${DIR}/keyboard/session-leds/agent-deck && cargo build --release --target x86_64-pc-windows-gnu
 	mkdir -p /mnt/c/Users/$$(cmd.exe /c echo %USERNAME% 2>/dev/null | tr -d '\r')/.local/bin
+	@# the logon task that starts the daemon, registered here so a new machine
+	@# needs no manual step (an existing task is kept as it is)
+	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File \
+	  "$$(wslpath -w ${DIR}/keyboard/session-leds/windows/install-task.ps1)"
 	@# Windows locks a running exe, so the logon task has to let go of the old
 	@# one before install can replace it, and pick up the new one afterwards.
 	@powershell.exe -NoProfile -Command \
