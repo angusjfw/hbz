@@ -64,8 +64,8 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
 
 - `settings.json.example` — baseline Pi settings (default provider, enabled models,
   packages, skills). Merged into the live `settings.json` on `make pi`.
-- `models.json` — provider and model definitions: one default model, one
-  escalation, plus the local offline pair.
+- `models.json` — provider and model definitions: one default model and one
+  escalation.
 - `MODELS.md` — why those models, the alternatives checked, and how to
   re-check prices and benchmarks.
 - `agents/*.md` — subagent definitions.
@@ -75,7 +75,6 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
   - `recap.ts` — `/recap [focus]` summarises the session in a panel, without
     adding to the context.
 - `automode.json` — config for the `pi-automode` package.
-- `ollama/*.Modelfile` — local agent model overrides with larger context windows.
 
 ## Changing defaults
 

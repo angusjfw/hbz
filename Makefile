@@ -2,7 +2,7 @@ DIR=$(shell pwd)
 N_PREFIX ?= $(HOME)/.n
 WT_VERSION ?= 0.80.0
 
-.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi pi-local brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi firmware help
+.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi firmware help
 
 install: mac ## Default target: full macOS install
 
@@ -226,12 +226,6 @@ pi: npm ## Install pi coding agent + symlink its config (instructions, settings,
 	for f in ${DIR}/pi/agents/*.md; do ln -sf "$$f" ~/.pi/agent/agents/; done
 	mkdir -p ~/.pi/agent/extensions/pi-automode
 	ln -sf ${DIR}/pi/automode.json ~/.pi/agent/extensions/pi-automode/config.json
-
-pi-local: ## Pull the local fallback models for pi and build their agent variants (needs ollama serve)
-	ollama pull ornith:9b
-	ollama pull gpt-oss:20b
-	ollama create ornith-agent -f ${DIR}/pi/ollama/ornith-agent.Modelfile
-	ollama create gpt-oss-agent -f ${DIR}/pi/ollama/gpt-oss-agent.Modelfile
 
 worktrunk: ## Symlink worktrunk config; install the wt binary if missing (macOS gets it from brew)
 	mkdir -p ~/.config/worktrunk

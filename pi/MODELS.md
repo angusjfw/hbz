@@ -46,11 +46,8 @@ at the same price. The pin is visible in the response's `model` field.
 
 Newer cloud models without a public evaluation yet (`hy4`, `beam`, `clef-2`,
 `nemotron-3-super/ultra`) were not adopted on the strength of name and price
-alone.
-
-Local GGUF models (`ornith-agent`, `gpt-oss-agent`, see `pi/ollama/`) stay
-configured as an offline fallback but are outside the Ctrl+P cycle. At 32K
-context they are not useful for repo-scale work on a network that is up.
+alone. The local GGUF models were dropped too: at 32K context they are not
+useful for repo-scale work on a network that is up.
 
 ## Re-checking
 
