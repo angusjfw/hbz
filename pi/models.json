@@ -1,7 +1,9 @@
 {
-  // Notes on models live here as comments (models.json supports JSONC).
-  // Prices are USD per million tokens. Coding is the primary use; one or
-  // two reasoning models are kept for occasional hard problems.
+  // Two roles only: the default workhorse, and one escalation for hard
+  // problems. Prices are USD per million tokens (Ollama Cloud list, on-peak;
+  // off-peak is roughly half). Evidence and how to re-check it: MODELS.md.
+  // The local GGUF pair at the bottom is an offline fallback; it is not in the
+  // Ctrl+P cycle in settings.json.
   "providers": {
     "ollama": {
       "baseUrl": "http://127.0.0.1:11434/v1",
@@ -9,51 +11,16 @@
       "apiKey": "ollama",
       "models": [
         {
-          // Coding-specialized agent model. Vision in, cheap.
-          "id": "kimi-k2.7-code:cloud",
-          "name": "Kimi K2.7 Code (Ollama Cloud)",
+          // Default: best agentic-coding result per dollar on Ollama Cloud.
+          // Pin the dated build; bare `:cloud` still serves the older one.
+          "id": "deepseek-v4.1-flash:1214:cloud",
+          "name": "DeepSeek V4.1 Flash (default)",
           "input": [
             "text",
             "image"
           ],
           "reasoning": true,
-          "contextWindow": 262144,
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0.95,
-            "output": 4.0,
-            "cacheRead": 0.19,
-            "cacheWrite": 0
-          }
-        },
-        {
-          // Coding + agentic, vision in. Best capability-per-dollar of the set.
-          "id": "minimax-m3:cloud",
-          "name": "MiniMax M3 (Ollama Cloud)",
-          "input": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "contextWindow": 1000000,
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0.6,
-            "output": 2.4,
-            "cacheRead": 0.12,
-            "cacheWrite": 0
-          }
-        },
-        {
-          // Default: fast/cheap coding fill-in for routine edits and lookups.
-          "id": "deepseek-v4.1-flash:cloud",
-          "name": "DeepSeek V4.1 Flash (Ollama Cloud)",
-          "input": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "maxTokens": 32768,
           "cost": {
             "input": 0.3,
@@ -63,19 +30,21 @@
           }
         },
         {
-          // Reasoning holdover: frontier MoE generalist for hard problems.
-          "id": "deepseek-v4-pro:cloud",
-          "name": "DeepSeek V4 Pro (Ollama Cloud)",
+          // Escalation only: the one cloud model that clearly beats the
+          // default on agentic coding, at ~7x the token price and much slower.
+          "id": "kimi-k3.1-pro:cloud",
+          "name": "Kimi K3.1 Pro (hard problems)",
           "input": [
-            "text"
+            "text",
+            "image"
           ],
           "reasoning": true,
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "maxTokens": 32768,
           "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 2.0,
+            "output": 10.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0
           }
         },

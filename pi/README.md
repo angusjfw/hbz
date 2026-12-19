@@ -20,7 +20,8 @@ symlinked into `~/.pi/agent/` by `make pi` / `make ai`.
    }
    ```
 
-4. Check `pi/MODELS.md` for the current model picks and pricing.
+4. Check `pi/MODELS.md` for the current model picks, prices and why the
+   rest were dropped.
 
 ## Web search
 
@@ -63,8 +64,10 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
 
 - `settings.json.example` — baseline Pi settings (default provider, enabled models,
   packages, skills). Merged into the live `settings.json` on `make pi`.
-- `models.json` — provider and model definitions, with per-model notes and costs.
-- `MODELS.md` — broader catalog reference and reasoning for the picks.
+- `models.json` — provider and model definitions: one default model, one
+  escalation, plus the local offline pair.
+- `MODELS.md` — why those models, the alternatives checked, and how to
+  re-check prices and benchmarks.
 - `agents/*.md` — subagent definitions.
 - `extensions/*.ts` — local Pi extensions.
   - `stash.ts` — `ctrl+s` stashes the editor draft; it comes back after the
@@ -78,6 +81,9 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
 
 - Shared defaults: edit `pi/settings.json.example` or `pi/models.json` in this
   repo, then run `make pi`.
+- `enabledModels` is the model cycle (`Ctrl+P`) and the set agents may start
+  on. Keep it to models worth choosing between, and keep `defaultModel` in it;
+  everything else in `models.json` stays reachable through `/model`.
 - Machine-only changes: edit the live `pi/settings.json` (gitignored, linked as
   `~/.pi/agent/settings.json`), or let Pi write them. `make pi` does a three-way
   merge with `scripts/merge-settings.py`: keys you haven't changed follow the

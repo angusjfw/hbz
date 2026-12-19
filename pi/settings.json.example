@@ -1,17 +1,10 @@
 {
   "defaultProvider": "ollama",
-  "defaultModel": "deepseek-v4.1-flash:cloud",
+  "defaultModel": "deepseek-v4.1-flash:1214:cloud",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
-    "ollama/kimi-k2.7-code:cloud",
-    "ollama/minimax-m3:cloud",
-    "openrouter/qwen/qwen3-coder-plus",
-    "ollama/deepseek-v4.1-flash:cloud",
-    "openrouter/qwen/qwen3.8-flash",
-    "ollama/deepseek-v4-pro:cloud",
-    "openrouter/qwen/qwen3.8-max-0902",
-    "ollama/ornith-agent",
-    "ollama/gpt-oss-agent"
+    "ollama/deepseek-v4.1-flash:1214:cloud",
+    "ollama/kimi-k3.1-pro:cloud"
   ],
   "theme": "light",
   "skills": [

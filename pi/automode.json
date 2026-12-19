@@ -1,7 +1,7 @@
 {
   "autoMode": {
     "enabled": false,
-    "classifierModel": "ollama/deepseek-v4.1-flash:cloud",
+    "classifierModel": "ollama/deepseek-v4.1-flash:1214:cloud",
     "allowInsideWorkingDirectory": true,
     "deniedPaths": [
       "~/.ssh/*",
