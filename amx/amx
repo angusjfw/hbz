@@ -1552,10 +1552,8 @@ def model_guide(harness):
                 "thin signal: opus, medium"]
     if harness == "pi":
         s = pi_settings()
-        return [f"--model: default is {s.get('defaultModel') or 'unset'}; enabled: "
-                + (", ".join(s.get("enabledModels") or []) or "see pi --list-models"),
-                "  most work: the default; design, debugging, review: the strongest enabled;",
-                "  mechanical: a small or local model",
+        return [f"--model: `default` ({s.get('defaultModel') or 'unset'}); pass another id only",
+                "  when the user named that model. Don't rank models against the task",
                 "--effort (thinking level): off, minimal, low, medium, high, xhigh, max, sized to the work;"
                 f" default is {s.get('defaultThinkingLevel') or 'unset'}"]
     return ["--model: Codex's own (default) unless the user chose one",
@@ -1563,13 +1561,13 @@ def model_guide(harness):
 
 
 def choose_model(harness, a):
-    """An agent spawn must choose model and effort; `default` takes the harness's own."""
+    """An agent spawn must name model and effort; `default` takes the harness's own."""
     if harness not in AGENTS:
         return
     missing = [f"--{key}" for key in ("model", "effort") if not getattr(a, key)]
     if missing:
-        die("\n".join([f"choose {' and '.join(missing)} for this {harness} agent, from the task's size and kind,",
-                       "and say which in the spawn report; `default` uses the harness's configured default.",
+        die("\n".join([f"choose {' and '.join(missing)} for this {harness} agent, and say which in the spawn report;",
+                       "`default` uses the harness's configured default.",
                        *model_guide(harness)]))
     for key in ("model", "effort"):
         if getattr(a, key) == "default":
