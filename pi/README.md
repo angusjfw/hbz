@@ -72,6 +72,8 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
   re-check prices and benchmarks.
 - `agents/*.md` — subagent definitions.
 - `extensions/*.ts` — local Pi extensions.
+  - `auto-name.ts` — unnamed sessions get a short model-generated title after
+    their first prompt, as Claude Code's ai-title does.
   - `stash.ts` — `ctrl+s` stashes the editor draft; it comes back after the
     next prompt is sent, or on `ctrl+s` with an empty editor.
   - `recap.ts` — `/recap [focus]` summarises the session in a panel, without
