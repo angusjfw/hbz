@@ -1,7 +1,7 @@
 ---
 name: tmux-interaction
 description: >-
-  Use when sending input to or reading output from a tmux pane other than the one in focus: running a command, dev server, REPL, or long-running process in a pane and waiting for it to print a prompt, port, or result; reading or scrolling pane output; or driving a shell, vim/neovim, or another agent via send-keys and capture-pane. Also when input appears to land but doesn't submit, when keystrokes get dropped, or when another agent's prompt box looks like it holds something the user typed. Not for messaging another agent session: use native messaging (SendMessage, send_to_session), or `amx msg` across CLIs.
+  Use when sending input to or reading output from a tmux pane other than the one in focus: showing the user a diff, log or file in a pane, running a command, dev server, REPL, or long-running process in a pane and waiting for it to print a prompt, port, or result; reading or scrolling pane output; or driving a shell, vim/neovim, or another agent via send-keys and capture-pane. Also when input appears to land but doesn't submit, when keystrokes get dropped, or when another agent's prompt box looks like it holds something the user typed. Not for messaging another agent session: use native messaging (SendMessage, send_to_session), or `amx msg` across CLIs.
 ---
 
 # tmux-interaction
@@ -10,6 +10,19 @@ Patterns for Claude to read from and write to tmux panes. Targets
 include other Claude conversations, neovim, REPLs, or any
 interactive program; the patterns are the same. Borrows the polling
 helper from `mitsuhiko/agent-stuff`; see `NOTICE`.
+
+## Showing the user output
+
+Open a shell pane and type the command into it, rather than passing the
+command to `split-window`. When the user quits `less`, a pane started with
+the command closes and the command is gone. A shell pane stays open with the
+command in its history, so up-arrow reruns or edits it.
+
+```bash
+p=$(tmux split-window -h -d -P -F '#{pane_id}' -c "$cwd")
+tmux send-keys -t "$p" -l -- "$cmd"
+tmux send-keys -t "$p" Enter
+```
 
 ## Sending input
 
