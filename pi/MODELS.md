@@ -58,6 +58,6 @@ curl -s https://ollama.com/pricing                                     # prices
 ```
 
 Benchmark numbers come from <https://artificialanalysis.ai/models>; compare the
-specific dated tag, not the family. OpenRouter is still authenticated but has
-been out of the model cycle since its credit ran low — the automode extension
-only uses it as a fallback when Ollama is down.
+specific dated tag, not the family. Only Ollama Cloud is authenticated; OpenRouter
+models, including Qwen, stay out of `/model`. Run `/login openrouter` to add
+OpenRouter back.
