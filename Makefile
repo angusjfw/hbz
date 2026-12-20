@@ -14,7 +14,9 @@ mac: brew common ghostty macos-defaults agent-deck ## Full macOS setup (brew + c
 arch: pkg common z dircolors sway mako konsole wallpapers ## Full Arch/sway setup
 
 wsl: common ## WSL setup (common + Windows Terminal settings)
-	ln -sf ${DIR}/WindowsTerminal/settings.json \
+	@# Windows Terminal can't follow a WSL symlink here and rewrites the file
+	@# on save, so copy the source config into place instead.
+	install -m 644 ${DIR}/WindowsTerminal/settings.json \
 	  /mnt/c/Users/$$(cmd.exe /c echo %USERNAME% 2>/dev/null | tr -d '\r')/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json
 
 common: zsh vim nvim tmux ai worktrunk git vscode session-leds ## Cross-platform configs (shell, editor, tmux, ai, git)
