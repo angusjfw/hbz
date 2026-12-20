@@ -1,8 +1,9 @@
 /**
  * Two-line footer. The first line follows the Claude Code status line
- * (claude/hooks/statusline.sh): cwd · branch · session name · model ·
- * thinking. The second keeps everything pi's own footer shows: context use,
- * token and cache stats, cost, and extension statuses.
+ * (claude/hooks/statusline.sh): [name] · cwd branch · ctx % · [cache] ·
+ * [cost] · model thinking. Pi has no cache expiry, so the cache segment shows
+ * the session hit ratio alone. The second line keeps the rest of pi's own
+ * footer: context window, auto-compaction, token stats, extension statuses.
  */
 
 import { readFileSync } from "node:fs";
@@ -14,13 +15,12 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 
 const D = "\x1b[2m";
 const B = "\x1b[1m";
-const G = "\x1b[32m";
-const Y = "\x1b[33m";
-const R = "\x1b[31m";
 const C = "\x1b[36m";
-const M = "\x1b[35m";
 const RST = "\x1b[0m";
 const SEP = `${D} · ${RST}`;
+
+// usage level: bold → bold magenta → inverse magenta, as in the Claude status line
+const level = (pct: number) => (pct >= 90 ? "\x1b[1;7;35m" : pct >= 70 ? "\x1b[1;35m" : B);
 
 const fmt = (n: number) =>
 	n < 1000 ? `${n}` : n < 10_000 ? `${(n / 1000).toFixed(1)}k` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`;
@@ -47,19 +47,8 @@ export default function (pi: ExtensionAPI) {
 				dispose: unsub,
 				invalidate() {},
 				render(width: number): string[] {
-					const home = process.env.HOME ?? "";
-					const cwd = home && ctx.cwd.startsWith(home) ? `~${ctx.cwd.slice(home.length)}` : ctx.cwd;
-					const top = [`${D}${cwd}${RST}`];
-					const branch = footerData.getGitBranch();
-					if (branch) top.push(`${G}${branch}${RST}`);
-					const name = pi.getSessionName();
-					if (name) top.push(`${Y}${name}${RST}`);
-					if (ctx.model) top.push(`${D}${ctx.model.provider}/${RST}${B}${C}${ctx.model.id}${RST}`);
-					if (ctx.model?.reasoning && ctx.thinkingLevel) top.push(`${M}${ctx.thinkingLevel}${RST}`);
-
 					// same accounting as pi's footer: every entry that carries usage
 					const t = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
-					let hitRate: number | undefined;
 					const add = (u: Usage | undefined) => {
 						if (!u) return;
 						t.input += u.input;
@@ -70,29 +59,44 @@ export default function (pi: ExtensionAPI) {
 					};
 					for (const e of ctx.sessionManager.getEntries() as any[]) {
 						if (e.type === "usage") add(e.usage);
-						else if (e.type === "message" && e.message.role === "assistant") {
-							const u = e.message.usage as Usage;
-							add(u);
-							const prompt = u.input + u.cacheRead + u.cacheWrite;
-							hitRate = prompt > 0 ? (u.cacheRead / prompt) * 100 : undefined;
-						} else if (e.type === "message" && e.message.role === "toolResult") add(e.message.usage);
+						else if (e.type === "message" && (e.message.role === "assistant" || e.message.role === "toolResult"))
+							add(e.message.usage);
 						else if (e.type === "branch_summary" || e.type === "compaction") add(e.usage);
 					}
 
-					const usage = ctx.getContextUsage();
-					const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
-					const pct = usage?.percent;
-					const ctxColour = (pct ?? 0) >= 90 ? R : (pct ?? 0) >= 70 ? Y : G;
-					const bottom = [`${ctxColour}${pct == null ? "?" : pct.toFixed(1)}%${RST}${D}/${fmt(window)}${auto}${RST}`];
+					const top: string[] = [];
+					const name = pi.getSessionName();
+					if (name) top.push(`${B}${name}${RST}`);
 
+					const home = process.env.HOME ?? "";
+					const cwd = home && ctx.cwd.startsWith(home) ? `~${ctx.cwd.slice(home.length)}` : ctx.cwd;
+					const branch = footerData.getGitBranch();
+					top.push(`${D}${cwd}${branch ? ` ${branch}` : ""}${RST}`);
+
+					const usage = ctx.getContextUsage();
+					const pct = usage?.percent;
+					top.push(`${D}ctx${RST} ${pct == null ? "?" : `${level(pct)}${Math.round(pct)}%`}${RST}`);
+
+					const prompt = t.input + t.cacheRead + t.cacheWrite;
+					if ((t.cacheRead || t.cacheWrite) && prompt > 0)
+						top.push(`${D}cache ${Math.round((t.cacheRead / prompt) * 100)}% hit${RST}`);
+
+					if (t.cost) top.push(`${D}$${t.cost.toFixed(2)}${RST}`);
+
+					if (ctx.model) {
+						let model = `${D}${ctx.model.provider}/${RST}${B}${C}${ctx.model.id}${RST}`;
+						if (ctx.model.reasoning && ctx.thinkingLevel) model += ` ${C}${ctx.thinkingLevel}${RST}`;
+						top.push(model);
+					}
+
+					const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
+					const bottom = [`${D}${fmt(window)} window${auto}${RST}`];
 					const stats: string[] = [];
 					if (t.input) stats.push(`↑${fmt(t.input)}`);
 					if (t.output) stats.push(`↓${fmt(t.output)}`);
 					if (t.cacheRead) stats.push(`R${fmt(t.cacheRead)}`);
 					if (t.cacheWrite) stats.push(`W${fmt(t.cacheWrite)}`);
-					if ((t.cacheRead || t.cacheWrite) && hitRate !== undefined) stats.push(`CH${hitRate.toFixed(1)}%`);
 					if (stats.length) bottom.push(`${D}${stats.join(" ")}${RST}`);
-					if (t.cost) bottom.push(`$${t.cost.toFixed(3)}`);
 
 					for (const text of footerData.getExtensionStatuses().values()) bottom.push(text);
 
