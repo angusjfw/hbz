@@ -66,12 +66,12 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
   packages, skills). Merged into the live `settings.json` on `make pi`.
 - `models.json` — provider and model definitions: one default model and one
   escalation.
-- `keybindings.json` — Pi keybindings (`app.interrupt` on `escape` and
-  `ctrl+\`; `escape` is required for abort, double-Escape `/tree` and cancel).
 - `MODELS.md` — why those models, the alternatives checked, and how to
   re-check prices and benchmarks.
 - `agents/*.md` — subagent definitions.
 - `extensions/*.ts` — local Pi extensions.
+  - `escape-burst.ts` — single Escape stays with pi-vim; double Escape stops
+    the run; triple Escape opens the session tree.
   - `auto-name.ts` — unnamed sessions get a short model-generated title after
     their first prompt, as Claude Code's ai-title does.
   - `stash.ts` — `ctrl+s` stashes the editor draft; it comes back after the

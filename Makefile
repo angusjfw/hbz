@@ -219,7 +219,6 @@ pi: npm ## Install pi coding agent + symlink its config (instructions, settings,
 	@${DIR}/scripts/merge-settings.py ${DIR}/pi/settings.json.example ${DIR}/pi/settings.json --target ~/.pi/agent/settings.json
 	ln -sf ${DIR}/pi/settings.json ~/.pi/agent/settings.json
 	ln -sf ${DIR}/pi/models.json ~/.pi/agent/models.json
-	ln -sf ${DIR}/pi/keybindings.json ~/.pi/agent/keybindings.json
 	@# extensions: single files, or directories with an index.ts
 	for f in ${DIR}/pi/extensions/*; do ln -sfn "$$f" ~/.pi/agent/extensions/; done
 	$(call prune-links,~/.pi/agent/extensions)
