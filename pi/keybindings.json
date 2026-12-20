@@ -1,4 +1,4 @@
 {
   "$schema": "https://pi.dev/schemas/keybindings.schema.json",
-  "app.interrupt": "ctrl+\\"
+  "app.interrupt": ["escape", "ctrl+\\"]
 }
