@@ -66,6 +66,8 @@ with `/mcp-auth <server>` and keep tokens in the OS keychain. Use
   packages, skills). Merged into the live `settings.json` on `make pi`.
 - `models.json` — provider and model definitions: one default model and one
   escalation.
+- `keybindings.json` — Pi keybindings (`app.interrupt` on `ctrl+\`, leaving
+  `escape` to Vim mode).
 - `MODELS.md` — why those models, the alternatives checked, and how to
   re-check prices and benchmarks.
 - `agents/*.md` — subagent definitions.
