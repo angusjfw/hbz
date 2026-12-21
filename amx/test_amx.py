@@ -144,7 +144,9 @@ class RegistryTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.run_cm("log", "--removed", "gamma")
         rows = [l.split("\t") for l in out.getvalue().splitlines()]
-        self.assertEqual([r[1:] for r in rows], [["rm", "gamma", "did x"]])
+        self.assertEqual([r[1:] for r in rows], [["rm", "gamma", "-"]])
+        recs = [json.loads(l) for l in (self.tmp / "session-log.jsonl").read_text().splitlines()]
+        self.assertEqual(recs[-2]["fields"]["notes"], "did x")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.run_cm("log", "--removed")
@@ -161,6 +163,29 @@ class RegistryTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.run_cm("log", "--removed", "gamma")
         self.assertEqual(out.getvalue().split("\t")[1:], ["wrap", "gamma", "did x journal abc123\n"])
+
+    def test_wrap_notes_stay_out_of_entry_notes(self):
+        import io, contextlib
+        self.run_cm("reg", "new", "gamma", "notes=stale note")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.run_cm("wrap", "gamma", "--notes", "closing note")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.run_cm("log", "--removed", "gamma")
+        self.assertEqual(out.getvalue().split("\t")[1:], ["wrap", "gamma", "closing note\n"])
+        rec = [json.loads(l) for l in (self.tmp / "session-log.jsonl").read_text().splitlines()][-1]
+        self.assertEqual(rec["fields"]["notes"], "stale note")
+        self.assertEqual(rec["notes"], "closing note")
+
+    def test_wrap_without_notes_hides_accumulated_notes(self):
+        import io, contextlib
+        self.run_cm("reg", "new", "gamma", "notes=stale note")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.run_cm("wrap", "gamma")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.run_cm("log", "--removed", "gamma")
+        self.assertEqual(out.getvalue().split("\t")[1:], ["wrap", "gamma", "-\n"])
 
     def test_rm_middle_entry(self):
         self.run_cm("reg", "rm", "alpha")

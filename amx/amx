@@ -2052,9 +2052,10 @@ def entry_harnesses(block):
     return harnesses
 
 
-def log_removed(block, how):
+def log_removed(block, how, notes=None):
     append_log({"event": "removed", "how": how, "entry": block.name, "tracked": not block.get("auto"),
-                "session_ids": entry_ids(block), "session_keys": entry_keys(block), "fields": block.as_dict()})
+                "notes": notes, "session_ids": entry_ids(block), "session_keys": entry_keys(block),
+                "fields": block.as_dict()})
 
 
 def cmd_pause(a):
@@ -2170,10 +2171,8 @@ def cmd_wrap(a):
         if live:
             sync_workers(b, panes)
             b.set("snapshot", str(snap))
-        if a.notes:
-            notes = " ".join(a.notes.split())  # a field is one registry line
-            b.set("notes", f"{b.get('notes')} {notes}" if b.get("notes") else notes)
-        log_removed(b, "wrap")
+        notes = " ".join(a.notes.split()) if a.notes else None
+        log_removed(b, "wrap", notes)
         reg.remove(a.id)
     mutate(fn)
     if ts:
@@ -2229,7 +2228,7 @@ def cmd_log(a):
                 and (a.removed is True or r.get("entry") == a.removed)]
         for r in rows[:a.limit]:
             print("\t".join(str(v or "-") for v in
-                            (r.get("ts"), r.get("how"), r.get("entry"), (r.get("fields") or {}).get("notes"))))
+                            (r.get("ts"), r.get("how"), r.get("entry"), r.get("notes"))))
         return
     tracked = set()
     for r in recs:

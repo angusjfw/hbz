@@ -14,7 +14,9 @@ Under `~/.local/state/amx/`:
 - `.last-writer`: pane id of the last `amx reg` writer.
 - `session-log.jsonl`: one line per agent session start and end (from the
   hooks) and per removed entry (from `amx wrap` and `amx reg rm`, with the
-  entry's fields). The record of everything that ran.
+  entry's fields). Removed records carry the `amx wrap --notes` reason in
+  their top-level `notes`, separate from the entry's accumulated `fields.notes`.
+  The record of everything that ran.
 - `hook-errors.log`: anything that went wrong inside `amx hook`.
 
 ## Registry
@@ -122,7 +124,7 @@ higher-ranked state such as `needs_input`. `--harness` matches any recorded
 member, including pane metadata and saved resume_state when available.
 A wrapped entry is gone from the registry and
 kept in the session log; `amx log --removed [id]` shows how it went and
-its notes.
+the wrap notes recorded at removal.
 
 ## Who writes what
 
