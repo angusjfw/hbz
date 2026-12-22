@@ -20,6 +20,11 @@
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <!-- a daemon runs until stopped; the default 3-day limit would end it -->
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <!-- bring it back after a crash instead of waiting for the next logon -->
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>3</Count>
+    </RestartOnFailure>
     <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>
   </Settings>
   <Triggers>

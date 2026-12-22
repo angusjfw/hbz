@@ -36,6 +36,7 @@ use overlay::Shared;
 use render::{Frame, Painter};
 
 fn main() {
+    install_panic_logging();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "preview") {
         return preview();
@@ -60,6 +61,27 @@ fn main() {
         log(&format!("no overlay window ({e}), LEDs only"));
     }
     let _ = daemon.join();
+}
+
+/// A crash leaves no console behind to print the panic to, so write the
+/// message and location into the daemon log before the default hook's
+/// stderr attempt.
+fn install_panic_logging() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("non-string panic payload");
+        let location = info
+            .location()
+            .map(|l| format!(" at {}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_default();
+        log(&format!("panic: {message}{location}"));
+        previous(info);
+    }));
 }
 
 /// One line per connection change or real failure — this is a daemon log.
