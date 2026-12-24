@@ -179,11 +179,14 @@ fn look(needs: &[Need], request: &Request, perms: &Perms, line: &mut Line) -> Op
 /// secrets put back.
 fn usable(raw: Vec<String>, secrets: &Secrets, request: &Request, line: &Line) -> (Vec<Clean>, Vec<String>) {
     let (mut shown, mut commands): (Vec<Clean>, Vec<String>) = Default::default();
+    // A space at the start keeps a line out of history, so it has to stay.
+    let typed = &request.buffer;
+    let indent = &typed[..typed.len() - typed.trim_start().len()];
     for text in raw.iter().filter_map(|text| prompt::command(text)) {
-        let command = secrets.restore(&text);
+        let command = format!("{indent}{}", secrets.restore(&text));
         let clean = Clean::new(&text);
         let repeat = commands.contains(&command) || (request.more && line.suggested().any(|s| *s == clean));
-        if !repeat && command != request.buffer.trim_end() {
+        if !repeat && command != typed.trim_end() {
             shown.push(clean);
             commands.push(command);
         }

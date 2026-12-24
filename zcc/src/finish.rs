@@ -142,10 +142,16 @@ fn record(
         history::add_own(&Used { time, dir: dir.clone(), typed: shown.typed.clone(), ran: ran.clone(), status })?;
     }
     if config.record.log {
+        // What was looked up, but not what it said: that may have been allowed for
+        // this line only.
+        let turns = line.turns.iter().map(|turn| match turn {
+            Turn::Looked { what, .. } => Turn::Looked { what: what.clone(), found: Clean::default() },
+            other => other.clone(),
+        });
         let entry = Entry {
             time,
             dir,
-            turns: line.turns.clone(),
+            turns: turns.collect(),
             accepted: accepted.clone(),
             ran: ran.clone(),
             status,

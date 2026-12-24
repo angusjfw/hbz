@@ -113,7 +113,9 @@ zcc notes rm 3
 
 ## Privacy
 
-What you type and the context go to the model you chose, and nowhere else.
+What you type and the context go to the model you chose, and nowhere else. When you turn it on, that
+includes the text in the current pane and the last few commands, without asking; `current_pane = false`
+stops it.
 
 - **It asks first** before it reads a directory, your other panes or your full history. Answer for
   one line, always, or never. A directory covers everything below it and, in git, every worktree.
@@ -123,8 +125,8 @@ What you type and the context go to the model you chose, and nowhere else.
   miss an unusual one. `.env` and key files are never read.
 - **History is searched, not sent.** Only the matching lines go.
 - **It records only lines you used it for**: a history, corrections and a debug log, in
-  `~/.local/state/zcc`. Turn it off before you run a line and that line isn't recorded. Nor is one
-  that starts with a space.
+  `~/.local/state/zcc`. The log has what was looked up, not what it said. Turn it off before you run
+  a line and that line isn't recorded. Nor is one that starts with a space.
 
 ```sh
 zcc recording off              # nothing from this directory; add --session for this shell instead

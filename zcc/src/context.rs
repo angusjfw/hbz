@@ -179,14 +179,22 @@ fn directory(request: &Request, config: &Config, perms: &Perms) -> String {
     }
     let mut parts = vec![at];
     if config.context.git {
-        parts.extend(git(&cwd));
+        parts.extend(git(&cwd, &perms.kept_out()));
     }
     parts.push(format!("Files here:\n{}", shortened(&lookup::list(&cwd), 80)));
     parts.join("\n")
 }
 
-fn git(cwd: &Path) -> Option<String> {
-    let status = repo::git(cwd, &["status", "--short", "--branch", "--untracked-files=normal"])?;
+fn git(cwd: &Path, kept_out: &[PathBuf]) -> Option<String> {
+    let root = repo::root(cwd);
+    let hidden: Vec<String> = kept_out
+        .iter()
+        .filter_map(|dir| dir.strip_prefix(&root).ok())
+        .map(|dir| format!(":(top,exclude,literal){}", dir.display()))
+        .collect();
+    let mut args = vec!["status", "--short", "--branch", "--untracked-files=normal", "--", ":/"];
+    args.extend(hidden.iter().map(String::as_str));
+    let status = repo::git(cwd, &args)?;
     let mut text = format!("git status:\n{}", shortened(status.trim_end(), 25));
     if let Some(log) = repo::git(cwd, &["log", "-5", "--format=%h %s"]) {
         text.push_str(&format!("\nLast commits:\n{}", log.trim_end()));

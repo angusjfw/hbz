@@ -128,6 +128,33 @@ class Directories(BinaryTest):
         self.assertEqual(home.suggest("x"), ["say", "no"])
         self.assertNotIn("PRIVATE", "".join(home.prompts()))
 
+    def test_names_inside_one_kept_out_are_not_sent_either(self):
+        home = self.home("", files={"open/SEEN-1": "", "private/HIDDEN": "", "private/deep/HIDDEN": ""})
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", "../tree"]):
+            subprocess.run([*git, *args], cwd=home.work, env=home.env, check=True)
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.zcc("permissions", "set", "dir:private", "never")
+        home.model(("you looked up", {"commands": ["x"]}), (".", {"need": [{"find": "*"}, {"list": "private"}]}))
+        # The worktree has the same folders, so the answers count there too.
+        for i, top in enumerate((home.work, home.home / "tree")):
+            with self.subTest(top=top.name):
+                for name in ("open/SEEN-2", "private/HIDDEN", "private/deep/HIDDEN-2"):
+                    (top / name).write_text("changed")
+                before = len(home.prompts())
+                self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=top), ["ok", "x"])
+                sent = "".join(home.prompts()[before:])
+                self.assertIn("SEEN-1", sent)
+                self.assertIn("open/SEEN-2", sent.split("you looked up")[0])
+                self.assertNotIn("HIDDEN", sent)
+
+    def test_key_files_are_refused_without_asking(self):
+        home = self.home("")
+        (home.home / ".ssh").mkdir()
+        (home.home / ".ssh/config").write_text("Host box")
+        home.model(("not allowed: files that hold keys", {"say": "no"}), (".", {"need": [{"read": "~/.ssh/config"}]}))
+        self.assertEqual(home.suggest("x"), ["say", "no"])
+
 
 class NotRecorded(ShellTest):
     def quiet(self):
@@ -164,6 +191,17 @@ class NotRecorded(ShellTest):
         sh.press("toggle")
         sh.shows("echo suggested")
         sh.press("enter")
+        self.absent(sh, "QUIET-MARK")
+
+    def test_taking_a_suggestion_keeps_the_space(self):
+        sh = self.quiet()
+        sh.model((".", {"commands": ["true QUIET-MARK now"]}))
+        sh.type(" true QUIET")
+        sh.press("toggle")
+        # Shown as the rest of the line, not as a replacement.
+        sh.line_is("true QUIET-MARK now")
+        sh.press("tab", "enter")
+        sh.model((".", {"commands": ["echo suggested"]}))
         self.absent(sh, "QUIET-MARK")
 
     def test_turning_it_off_beats_a_request_still_running(self):
@@ -253,6 +291,14 @@ class Kept(BinaryTest):
         for path in files:
             self.assertEqual(path.stat().st_mode & 0o077, 0, path)
         self.assertEqual(home.state.stat().st_mode & 0o077, 0)
+
+    def test_the_log_leaves_out_what_was_read(self):
+        home = self.home(files={"a.txt": "FILE-TEXT"})
+        home.model(("FILE-TEXT", {"commands": ["cat a.txt"]}), (".", {"need": [{"read": "a.txt"}]}))
+        self.assertEqual(home.suggest("show it"), ["ok", "cat a.txt"])
+        home.finish("cat a.txt")
+        self.assertNotIn("FILE-TEXT", home.kept())
+        self.assertIn("looked up  read a.txt", home.zcc("log").stdout)
 
     def test_the_log_says_what_happened(self):
         home = self.home()

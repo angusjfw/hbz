@@ -17,6 +17,19 @@ pub fn root(dir: &Path) -> PathBuf {
         .unwrap_or(dir)
 }
 
+/// Where `path` would be in the main copy of its repository, if it is in a
+/// worktree. Answers about one count for the other.
+pub fn twin(path: &Path, root: &Path) -> PathBuf {
+    let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+    if path.starts_with(root) {
+        return path.to_path_buf();
+    }
+    git(dir, &["rev-parse", "--show-toplevel"])
+        .and_then(|top| PathBuf::from(top.trim_end()).canonicalize().ok())
+        .and_then(|top| path.strip_prefix(top).ok().map(|rest| root.join(rest).components().collect()))
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
 /// Read-only git: no locks taken, no hooks or helpers from the repository run.
 pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git")

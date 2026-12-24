@@ -146,12 +146,21 @@ impl<'a> Perms<'a> {
                 }
             })
         };
-        let access = match (nearest(path), nearest(&root)) {
+        let access = match (nearest(path), nearest(&repo::twin(path, &root))) {
             (Some(Answer::Never), _) | (None, Some(Answer::Never)) => Access::No,
             (None, None) => Access::Ask,
             _ => Access::Yes,
         };
         (access, root)
+    }
+
+    /// Directories the user has said never to read.
+    pub fn kept_out(&self) -> Vec<PathBuf> {
+        if self.config.context.directories != Policy::Ask {
+            return Vec::new();
+        }
+        let never = self.remembered.0.iter().filter(|(_, answer)| **answer == Answer::Never);
+        never.filter_map(|(what, _)| what.strip_prefix("dir:").map(PathBuf::from)).collect()
     }
 
     /// What to ask about when the assistant is turned on in `cwd`.

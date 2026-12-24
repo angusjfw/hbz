@@ -60,7 +60,7 @@ impl Need {
             Need::Read(p) => in_directory(p, request, perms, read),
             Need::Find(p) => {
                 let (dir, name) = split_find(p);
-                in_directory(&dir, request, perms, |path| find(path, &name))
+                in_directory(&dir, request, perms, |path| find(path, &name, &perms.kept_out()))
             }
             Need::History(query) => search_history(query, request, perms),
             Need::Pane(id) => match perms.check(&Source::OtherPanes) {
@@ -85,12 +85,12 @@ fn denied(what: &str) -> Found {
 /// whether it may be read.
 fn in_directory(raw: &str, request: &Request, perms: &Perms, look: impl FnOnce(&Path) -> String) -> Found {
     let path = canonical(&resolve(raw, &request.cwd));
+    if is_sensitive(&path) {
+        return Found::Text(Clean::fixed("not allowed: files that hold keys or credentials are never read"));
+    }
     match perms.directory(&path) {
         (Access::Ask, root) => Found::Ask(Source::Dir(root)),
-        (Access::No, root) => denied(&format!("reading files in {}", repo::tilde(&root))),
-        (Access::Yes, _) if is_sensitive(&path) => {
-            Found::Text(Clean::fixed("not allowed: files that hold keys or credentials are never read"))
-        }
+        (Access::No, _) => denied(&format!("reading {}", repo::tilde(&path))),
         (Access::Yes, _) => Found::Text(Clean::new(&look(&path))),
     }
 }
@@ -164,7 +164,8 @@ pub fn read(path: &Path) -> String {
 }
 
 /// Files below `dir` whose name matches, `*` standing for anything.
-fn find(dir: &Path, name: &str) -> String {
+fn find(dir: &Path, name: &str, kept_out: &[PathBuf]) -> String {
+    let twin = repo::twin(dir, &repo::root(dir));
     let pattern = if name.contains('*') { name.to_lowercase() } else { format!("*{}*", name.to_lowercase()) };
     let mut queue = std::collections::VecDeque::from([(dir.to_path_buf(), 0)]);
     let (mut found, mut seen) = (Vec::new(), 0);
@@ -185,7 +186,10 @@ fn find(dir: &Path, name: &str) -> String {
                 let shown = path.strip_prefix(dir).unwrap_or(&path).display().to_string();
                 found.push(if is_dir { shown + "/" } else { shown });
             }
-            if is_dir && depth < 8 && !SKIP.contains(&file_name.as_str()) {
+            let path = entry.path();
+            let in_twin = twin.join(path.strip_prefix(dir).unwrap_or(&path));
+            let closed = kept_out.contains(&path) || kept_out.contains(&in_twin);
+            if is_dir && depth < 8 && !closed && !SKIP.contains(&file_name.as_str()) {
                 queue.push_back((entry.path(), depth + 1));
             }
         }
