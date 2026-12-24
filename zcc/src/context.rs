@@ -120,6 +120,15 @@ pub fn gather(request: &Request, config: &Config, perms: &Perms) -> Clean {
     if perms.check(&Source::OtherPanes) == Access::Yes {
         other_panes(&mut out, request);
     }
+    // So the model can say that this is why it doesn't know.
+    for (source, what) in [
+        (Source::OtherPanes, "The user has not allowed reading other tmux panes.\n"),
+        (Source::GlobalHistory, "The user has not allowed searching their shell history.\n"),
+    ] {
+        if perms.check(&source) == Access::No {
+            out.push_fixed(what);
+        }
+    }
     out
 }
 
@@ -150,9 +159,14 @@ fn machine() -> String {
     ];
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-    let found: Vec<&str> = TOOLS.into_iter().filter(|t| dirs.iter().any(|d| d.join(t).is_file())).collect();
+    let (found, missing): (Vec<&str>, Vec<&str>) =
+        TOOLS.into_iter().partition(|t| dirs.iter().any(|d| d.join(t).is_file()));
     let editor = std::env::var("EDITOR").map(|e| format!("\nEditor: {e}")).unwrap_or_default();
-    format!("{os}\nShell: zsh\nInstalled: {}{editor}", found.join(" "))
+    format!(
+        "{os}\nShell: zsh\nInstalled, among others: {}\nMissing: {}{editor}",
+        found.join(" "),
+        missing.join(" ")
+    )
 }
 
 fn directory(request: &Request, config: &Config, perms: &Perms) -> String {
@@ -176,6 +190,9 @@ fn git(cwd: &Path) -> Option<String> {
     let mut text = format!("git status:\n{}", shortened(status.trim_end(), 25));
     if let Some(log) = repo::git(cwd, &["log", "-5", "--format=%h %s"]) {
         text.push_str(&format!("\nLast commits:\n{}", log.trim_end()));
+    }
+    if let Some(branches) = repo::git(cwd, &["branch", "--sort=-committerdate", "--format=%(refname:short)"]) {
+        text.push_str(&format!("\nBranches, newest first:\n{}", shortened(branches.trim_end(), 15)));
     }
     let top = repo::git(cwd, &["rev-parse", "--show-toplevel"]).map(|t| PathBuf::from(t.trim_end()));
     if let Some(top) = top.filter(|t| canonical(t) != *cwd) {

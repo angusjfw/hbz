@@ -39,6 +39,7 @@ pub struct Answer {
 
 #[derive(Default)]
 struct Usage {
+    replied: String,
     input: u64,
     cached: u64,
     output: u64,
@@ -63,6 +64,7 @@ pub async fn ask(config: &Config, spec: &str, prompt: &Prompt) -> Result<Answer,
         .map_err(|_| format!("no reply from {spec} in {}s", config.timeout_ms.div_ceil(1000)))??;
     let call = Call {
         model: spec.to_string(),
+        replied: usage.replied,
         ms: started.elapsed().as_millis() as u64,
         input: usage.input,
         cached: usage.cached,
@@ -173,7 +175,9 @@ async fn claude(program: &str, effort: &str, model: &str, prompt: &Prompt) -> Ou
         }
         let count = |name: &str| event["usage"][name].as_u64().unwrap_or(0);
         let cached = count("cache_read_input_tokens");
+        let models = event["modelUsage"].as_object();
         let usage = Usage {
+            replied: models.map(|m| m.keys().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default(),
             input: count("input_tokens") + count("cache_creation_input_tokens") + cached,
             cached,
             output: count("output_tokens"),
@@ -229,6 +233,7 @@ async fn anthropic(url: &str, key_env: &str, effort: &str, model: &str, prompt: 
     let u = &message.usage;
     let cached = u.cache_read_input_tokens.unwrap_or(0);
     let usage = Usage {
+        replied: message.model.to_string(),
         input: (u.input_tokens + u.cache_creation_input_tokens.unwrap_or(0) + cached) as u64,
         cached: cached as u64,
         output: u.output_tokens as u64,
@@ -262,7 +267,12 @@ async fn ollama(url: &str, key_env: Option<&str>, model: &str, prompt: &Prompt) 
     let body: Value = response.json().await.map_err(|_| "Ollama sent something unreadable".to_string())?;
     let text = body["message"]["content"].as_str().ok_or("Ollama sent something unreadable")?;
     let count = |name: &str| body[name].as_u64().unwrap_or(0);
-    let usage = Usage { input: count("prompt_eval_count"), cached: 0, output: count("eval_count") };
+    let usage = Usage {
+        replied: body["model"].as_str().unwrap_or("").to_string(),
+        input: count("prompt_eval_count"),
+        cached: 0,
+        output: count("eval_count"),
+    };
     Ok((text.to_string(), usage, None))
 }
 

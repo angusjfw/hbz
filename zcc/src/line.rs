@@ -43,7 +43,11 @@ pub enum Turn {
 /// One reply from a model, for the log and the evals.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Call {
+    /// As the config names it.
     pub model: String,
+    /// As the provider names the one that replied, if it says.
+    #[serde(default)]
+    pub replied: String,
     pub ms: u64,
     pub input: u64,
     pub cached: u64,

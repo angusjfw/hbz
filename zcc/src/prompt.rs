@@ -18,7 +18,7 @@ const RULES: &str = r#"You suggest zsh commands. The user is part way through a 
 
 Reply with one JSON object and nothing else. It is one of:
 {"commands": ["...", "..."]}  the best command first, then others only if they differ in a way the user would care about
-{"say": "..."}  one short sentence, when no command is right
+{"say": "..."}  one sentence of at most 20 words, when no command is right
 "#;
 
 const LOOKUPS: &str = r#"{"need": [{"read": "package.json"}]}  to look something up first; ask for everything you need at once
@@ -27,7 +27,7 @@ You can look up:
 {"list": "dir"}  names in a directory
 {"find": "src/*.sql"}  files below a directory whose name matches
 {"read": "path"}  the start of a file
-{"history": "words"}  the user's earlier commands that match
+{"history": "grafana prometheus kubectl"}  the user's earlier commands that have any of these words, best match first. They used names of tools, not a description, so list every tool or host it might have been
 {"pane": "%3"}  the text of another tmux pane, by its ID
 {"man": "tar exclude"}  a manual page, or the parts of it that mention the words after the name
 "#;
@@ -41,7 +41,7 @@ How to choose:
 - "That", "it", "again" and "the file it mentioned" refer to the recent commands, the text of this pane, or an agent's pane.
 - After a failure, suggest what fixes the cause it shows, not the same command again.
 - Notes are the user's own preferences and facts. Follow them.
-- Use only tools that are installed, in the form this system has.
+- Don't use a tool that is listed as missing. Use the form of each command that this system has.
 - Prefer the simplest command that does the whole job. Put it on one line.
 - If something deletes or overwrites more than was asked, suggest the safer form.
 - If the answer depends on something you can't see, look it up. If you were not allowed to, or it isn't there, say that in one sentence and name it. A guess is worse than no command.
@@ -141,7 +141,9 @@ pub fn read(text: &str) -> Option<Reply> {
     for (at, _) in text.match_indices('{') {
         let mut stream = serde_json::Deserializer::from_str(&text[at..]).into_iter::<Raw>();
         let Some(Ok(raw)) = stream.next() else { continue };
-        let need: Vec<Need> = raw.need.into_iter().filter_map(|n| serde_json::from_value(n).ok()).collect();
+        let mut need: Vec<Need> = raw.need.into_iter().filter_map(|n| serde_json::from_value(n).ok()).collect();
+        // One lookup without the list around it.
+        need.extend(serde_json::Deserializer::from_str(&text[at..]).into_iter::<Need>().next().and_then(Result::ok));
         if !raw.commands.is_empty() {
             return Some(Reply::Commands(raw.commands));
         } else if !need.is_empty() {
@@ -196,6 +198,7 @@ mod tests {
             read(r#"{"need": [{"read": "a"}, {"shell": "rm -rf /"}]}"#),
             Some(Reply::Need(vec![Need::Read("a".into())]))
         );
+        assert_eq!(read(r#"{"list": "docs"}"#), Some(Reply::Need(vec![Need::List("docs".into())])));
     }
 
     #[test]
