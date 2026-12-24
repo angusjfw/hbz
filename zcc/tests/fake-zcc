@@ -55,7 +55,7 @@ def begin(line):
     if os.path.exists(f"{FAKE}/questions"):
         for entry in open(f"{FAKE}/questions"):
             if entry.split("\t")[0] not in answers():
-                print(entry, end="")
+                reply(*entry.rstrip("\n").split("\t"))
 
 
 def answer(line, what, given):

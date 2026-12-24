@@ -128,7 +128,8 @@ fn begin(id: &str, cwd: &std::path::Path, pane: &str) -> Result<(), String> {
     let config = config::Config::load()?;
     let perms = perms::Perms::new(&config, &line);
     for source in perms.open_questions(cwd, !pane.is_empty()) {
-        println!("{source}\t{}", source.question());
+        // A directory's name can hold anything but NUL.
+        print!("{source}\0{}\0", source.question());
     }
     Ok(())
 }

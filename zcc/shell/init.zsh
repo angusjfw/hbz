@@ -344,11 +344,11 @@ _zcc_toggle() {
   _zcc_clear
   _zcc_borrow
   _zcc_trap
-  local entry
-  local -a questions=("${(@f)$($_zcc_bin begin --line $_zcc_line --cwd "$PWD" --pane "$TMUX_PANE" 2>/dev/null </dev/null)}")
-  for entry in "${questions[@]}"; do
-    [[ -n $entry ]] || continue
-    _zcc_question "${entry%%$'\t'*}" "${entry#*$'\t'}" || break
+  local what text
+  local -a questions=("${(@0)$($_zcc_bin begin --line $_zcc_line --cwd "$PWD" --pane "$TMUX_PANE" 2>/dev/null </dev/null)}")
+  for what text in "${questions[@]}"; do
+    [[ -n $what ]] || continue
+    _zcc_question "$what" "$text" || break
   done
   [[ -n ${BUFFER//[[:space:]]/} ]] && _zcc_request 0
   return 0

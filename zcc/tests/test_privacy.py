@@ -376,6 +376,28 @@ class Directories(BinaryTest):
         self.assertEqual(home.suggest("x"), ["say", "no"])
 
 
+class Questions(ShellTest):
+    def test_a_folder_name_cannot_add_a_question(self):
+        sh = self.shell(fake=False)
+        sh.config(context="")
+        sh.model((".", {"commands": ["ls -la"]}))
+        folder = sh.work / "a\nglobal-history\tread nothing?\u202e"
+        folder.mkdir()
+        sh.run("cd a*")
+        sh.settle()
+        sh.type("ls")
+        sh.press("toggle")
+        # One question for the folder, with the odd characters spelt out.
+        sh.shows("read files in ~/work/a\\nglobal-history\\tread nothing?\\u{202e}?")
+        sh.type("2")
+        for question in ("read your other tmux panes?", "search all of your shell history?"):
+            sh.shows(question)
+            sh.type("3")
+        sh.line_is("ls -la")
+        answers = json.loads((sh.state / "permissions.json").read_text())
+        self.assertEqual(answers, {f"dir:{folder}": "always", "other-panes": "never", "global-history": "never"})
+
+
 class NotRecorded(ShellTest):
     def quiet(self):
         sh = self.shell(fake=False)

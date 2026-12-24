@@ -50,11 +50,22 @@ impl FromStr for Source {
 impl Source {
     pub fn question(&self) -> String {
         match self {
-            Source::Dir(path) => format!("read files in {}?", repo::tilde(path)),
+            Source::Dir(path) => format!("read files in {}?", visible(&repo::tilde(path))),
             Source::OtherPanes => "read your other tmux panes?".into(),
             Source::GlobalHistory => "search all of your shell history?".into(),
         }
     }
+}
+
+/// `text` with anything that isn't plain to see spelt out, so a directory's name
+/// can't change how the question reads.
+fn visible(text: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
+            || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    };
+    text.chars().map(|c| if hidden(c) { c.escape_default().to_string() } else { c.to_string() }).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
