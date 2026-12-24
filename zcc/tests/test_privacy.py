@@ -209,6 +209,44 @@ class Directories(BinaryTest):
                     self.assertIn("?? SEEN", sent)
                     self.assertNotIn("HIDDEN", sent)
 
+    def kept_out(self, home, at, closed, **options):
+        """`closed` can't be listed, though what is around it can."""
+        home.zcc("permissions", "set", f"dir:{at}", "always")
+        home.model(("not allowed: the user", {"say": "no"}), (".", {"need": [{"list": str(closed)}]}))
+        self.assertEqual(home.suggest("a", cwd=home.work, **options), ["say", "no"])
+
+    def test_a_worktree_of_a_submodule_follows_it(self):
+        for sub in ("work/sub", "tree/sub"):
+            with self.subTest(sub=sub):
+                home, _ = self.with_submodule()
+                self.git(home, home.home / sub, "worktree", "add", "-q", str(home.home / "copy"))
+                home.zcc("permissions", "set", "dir:sub/private", "never")
+                self.kept_out(home, home.home / "copy", home.home / "copy/private")
+
+    def test_a_broken_repository_does_not_hide_the_one_around_it(self):
+        home, tree = self.with_submodule()
+        (tree / "sub/.git").write_text("gitdir: /nowhere")
+        home.zcc("permissions", "set", "dir:sub", "never")
+        self.kept_out(home, tree, tree / "sub/private")
+
+    def test_a_repository_cannot_say_it_is_somewhere_else(self):
+        home = self.home("", files={"odd/below/x": "", "approved/x": ""})
+        odd = home.work / "odd"
+        self.git(home, odd, "init", "-q", "--separate-git-dir", str(home.home / "store"))
+        home.zcc("permissions", "set", "dir:approved", "always")
+        home.model(("you looked up", {"commands": ["x"]}), (".", {"need": [{"list": "."}]}))
+        for i, claim in enumerate((odd / "below", home.work / "approved")):
+            with self.subTest(claim=claim.name):
+                self.git(home, home.home, "config", "--file", "store/config", "core.worktree", str(claim))
+                self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=odd)[0], "ask")
+
+    def test_git_settings_in_the_shell_do_not_move_a_directory(self):
+        home, tree = self.with_submodule()
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.env["GIT_DIR"] = str(home.work / ".git")
+        home.model((".", {"need": [{"list": "."}]}))
+        self.assertEqual(home.suggest("a", cwd=home.home / "lib")[:2], ["ask", f"dir:{home.home / 'lib'}"])
+
     def test_a_folder_is_asked_about_as_part_of_its_submodule_or_worktree(self):
         home, tree = self.with_submodule()
         self.git(home, home.home, "clone", "-q", "--bare", str(home.home / "lib"), "bare")

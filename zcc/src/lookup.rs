@@ -189,8 +189,7 @@ fn find(dir: &Path, name: &str, kept_out: &[PathBuf]) -> String {
             if !is_dir || depth >= 8 || SKIP.contains(&file_name.as_str()) {
                 continue;
             }
-            // A worktree or submodule starts where `.git` is a file.
-            let places = if !kept_out.is_empty() && path.join(".git").is_file() {
+            let places = if !kept_out.is_empty() && repo::is_linked(&path) {
                 repo::places(&path)
             } else {
                 places.iter().map(|place| place.join(&file_name)).collect()
