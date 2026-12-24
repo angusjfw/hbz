@@ -97,13 +97,16 @@ def claude_mcp(*args, check=False):
     return subprocess.run(["claude", "mcp", *args], capture_output=True, text=True, check=check)
 
 
-claude_mcp("remove", "-s", "user", "playwright")
-claude_mcp("add-json", "-s", "user", "playwright", json.dumps({"type": "http", "url": playwright_url}), check=True)
-claude_mcp("remove", "-s", "user", "chrome-devtools")
-OPTIONAL_DIR.mkdir(parents=True, exist_ok=True)
-optional = OPTIONAL_DIR / "chrome-devtools.json"
-optional.write_text(json.dumps({"mcpServers": {"chrome-devtools": devtools}}, indent=2) + "\n")
-print(f"chrome-devtools: opt-in for Claude Code via --mcp-config={optional}")
+if shutil.which("claude"):
+    claude_mcp("remove", "-s", "user", "playwright")
+    claude_mcp("add-json", "-s", "user", "playwright", json.dumps({"type": "http", "url": playwright_url}), check=True)
+    claude_mcp("remove", "-s", "user", "chrome-devtools")
+    OPTIONAL_DIR.mkdir(parents=True, exist_ok=True)
+    optional = OPTIONAL_DIR / "chrome-devtools.json"
+    optional.write_text(json.dumps({"mcpServers": {"chrome-devtools": devtools}}, indent=2) + "\n")
+    print(f"chrome-devtools: opt-in for Claude Code via --mcp-config={optional}")
+else:
+    print("claude not installed: skipped its MCP servers")
 
 pi_config = Path(HOME, ".pi/agent/mcp-adapter.json")
 if pi_config.parent.is_dir():

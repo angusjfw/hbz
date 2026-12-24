@@ -182,8 +182,7 @@ endef
 
 ai: claude pi browser ## Set up both coding agents: Claude Code and pi
 
-claude: ## Symlink Claude Code config (instructions, settings, hooks, skills); install Claude Code if missing (macOS gets it from brew)
-	@command -v claude >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash
+claude: ## Symlink Claude Code config (instructions, settings, hooks, skills)
 	@# instructions
 	mkdir -p ~/.claude/hooks ~/.claude/skills
 	ln -sf ${DIR}/agents/AGENTS.md ~/.claude/CLAUDE.md
