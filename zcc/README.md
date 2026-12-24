@@ -94,6 +94,7 @@ lookups = true            # let the model look things up
 history = true
 notes = true
 log = true
+cost = true               # daily totals, for `zcc cost`
 ```
 
 Open a new shell after changing the keys, styles or delay.
@@ -110,6 +111,17 @@ zcc notes add --here "staging is on port 5433"        # this repository only
 zcc notes edit 3 "..."
 zcc notes rm 3
 ```
+
+## Cost
+
+`zcc cost` shows the requests, tokens and cost for today, the last 7 and 30 days, and since it began.
+`--json` has every day and model.
+
+- The cost comes from `claude`, at API prices. On a subscription you aren't charged it, but it does
+  count towards your limits. The other providers don't report one, so they show tokens only.
+- A request you stop by typing more is counted, but what it used isn't known.
+- These are totals, with nothing about the lines, so turning recording off doesn't affect them.
+  `cost = false` does. The evals aren't included.
 
 ## Privacy
 

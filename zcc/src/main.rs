@@ -1,6 +1,7 @@
 mod clean;
 mod config;
 mod context;
+mod cost;
 mod finish;
 mod history;
 mod init;
@@ -61,6 +62,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show what the models have used: requests, tokens and cost
+    Cost {
+        /// Every day and model, as JSON
+        #[arg(long)]
+        json: bool,
+    },
 
     // Used by the shell.
     #[command(hide = true)]
@@ -100,6 +107,7 @@ fn main() {
         Command::Recording { switch, session } => manage::recording(switch, session),
         Command::History { action } => manage::history(action),
         Command::Log { n, json } => manage::log(n, json),
+        Command::Cost { json } => cost::show(json),
         Command::Begin { line, cwd, pane } => begin(&line, &cwd, &pane),
         Command::Suggest => {
             suggest::run();

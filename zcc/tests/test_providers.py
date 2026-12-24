@@ -262,6 +262,61 @@ class ClaudeProgram(ProviderTest):
         self.assertEqual(home.suggest("x"), ["err", "`no-such-program` isn't installed"])
 
 
+class Cost(ProviderTest):
+    def totals(self, home):
+        [(day, models)] = json.loads(home.zcc("cost", "--json").stdout).items()
+        self.assertRegex(day, r"^\d{4}-\d\d-\d\d$")
+        return models
+
+    def claude(self, record="", mode="", timeout=1500):
+        home = self.home()
+        (home.home / "claude-mode").write_text(mode)
+        home.config(f'timeout_ms = {timeout}\n[providers.c]\nkind = "claude"\nprogram = "{HERE / "fake-claude"}"\n',
+                    model="c/haiku", record=record)
+        return home
+
+    def test_requests_add_up(self):
+        home = self.claude()
+        self.assertEqual(home.zcc("cost").stdout, "nothing used yet\n")
+        for line in ("1-1-1", "1-1-2"):
+            self.assertEqual(home.suggest("git SECRET-LINE", line), ["ok", "git log"])
+        self.assertEqual(self.totals(home), {"c/haiku": {
+            "requests": 2, "replies": 2, "priced": 2, "input": 830, "cached": 800, "output": 14, "usd": 0.005}})
+        self.assertIn("$0.0050", home.zcc("cost").stdout)
+        self.assertNotIn("SECRET-LINE", (home.state / "cost.json").read_text())
+
+    def test_lines_that_are_not_recorded_still_count(self):
+        home = self.claude()
+        home.zcc("recording", "off")
+        home.suggest("git l")
+        home.finish("git log")
+        self.assertFalse((home.state / "log.jsonl").exists())
+        self.assertEqual(self.totals(home)["c/haiku"]["replies"], 1)
+
+    def test_a_request_without_a_reply_is_counted_apart(self):
+        home = self.claude(mode="hang", timeout=300)
+        self.assertEqual(home.suggest("git l")[0], "err")
+        total = self.totals(home)["c/haiku"]
+        self.assertEqual((total["requests"], total["replies"], total["usd"]), (1, 0, 0))
+        self.assertIn("1 request that was stopped or failed", home.zcc("cost").stdout)
+
+    def test_a_provider_without_prices(self):
+        home = self.home()
+        server = self.server(body=message('{"commands": ["git log"]}'))
+        home.env["TEST_KEY"] = "k"
+        home.config(f'[providers.api]\nkind = "anthropic"\nurl = "{server.url}"\nkey_env = "TEST_KEY"\n', model="api/m")
+        home.suggest("git l")
+        total = self.totals(home)["api/m"]
+        self.assertEqual((total["input"], total["output"], total["priced"]), (415, 7, 0))
+        self.assertIn("1 reply from models that don't report one", home.zcc("cost").stdout)
+        self.assertNotIn("$", home.zcc("cost").stdout)
+
+    def test_it_can_be_turned_off(self):
+        home = self.claude(record="cost = false")
+        home.suggest("git l")
+        self.assertFalse((home.state / "cost.json").exists())
+
+
 class Config(BinaryTest):
     def test_mistakes_are_shown_on_the_line(self):
         home = self.home()

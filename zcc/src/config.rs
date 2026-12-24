@@ -107,6 +107,8 @@ pub struct Record {
     pub history: bool,
     pub notes: bool,
     pub log: bool,
+    /// Totals only, so it isn't affected by `zcc recording off`.
+    pub cost: bool,
 }
 
 impl Default for Config {
@@ -150,7 +152,7 @@ impl Default for Context {
 
 impl Default for Record {
     fn default() -> Self {
-        Record { history: true, notes: true, log: true }
+        Record { history: true, notes: true, log: true, cost: true }
     }
 }
 

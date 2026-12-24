@@ -4,6 +4,7 @@
 
 use crate::{
     config::{Config, Provider},
+    cost,
     line::Call,
     prompt::Prompt,
     state,
@@ -43,6 +44,8 @@ struct Usage {
     input: u64,
     cached: u64,
     output: u64,
+    /// If the provider says.
+    usd: Option<f64>,
 }
 
 type Outcome = Result<(String, Usage, Option<Program>), String>;
@@ -50,6 +53,9 @@ type Outcome = Result<(String, Usage, Option<Program>), String>;
 pub async fn ask(config: &Config, spec: &str, prompt: &Prompt) -> Result<Answer, String> {
     let (provider, model) = config.resolve(spec)?;
     let limit = Duration::from_millis(config.timeout_ms);
+    if config.record.cost {
+        cost::started(spec);
+    }
     let started = Instant::now();
     let work = async {
         match &provider {
@@ -62,6 +68,9 @@ pub async fn ask(config: &Config, spec: &str, prompt: &Prompt) -> Result<Answer,
     let (text, usage, program) = tokio::time::timeout(limit, work)
         .await
         .map_err(|_| format!("no reply from {spec} in {}s", config.timeout_ms.div_ceil(1000)))??;
+    if config.record.cost {
+        cost::replied(spec, usage.input, usage.cached, usage.output, usage.usd);
+    }
     let call = Call {
         model: spec.to_string(),
         replied: usage.replied,
@@ -181,6 +190,7 @@ async fn claude(program: &str, effort: &str, model: &str, prompt: &Prompt) -> Ou
             input: count("input_tokens") + count("cache_creation_input_tokens") + cached,
             cached,
             output: count("output_tokens"),
+            usd: event["total_cost_usd"].as_f64(),
         };
         return Ok((event["result"].as_str().unwrap_or("").to_string(), usage, Some(running)));
     }
@@ -239,6 +249,7 @@ async fn anthropic(url: &str, key_env: &str, effort: &str, model: &str, prompt: 
         input: (u.input_tokens + u.cache_creation_input_tokens.unwrap_or(0) + cached) as u64,
         cached: cached as u64,
         output: u.output_tokens as u64,
+        usd: None,
     };
     Ok((message.text(), usage, None))
 }
@@ -274,6 +285,7 @@ async fn ollama(url: &str, key_env: Option<&str>, model: &str, prompt: &Prompt) 
         input: count("prompt_eval_count"),
         cached: 0,
         output: count("eval_count"),
+        usd: None,
     };
     Ok((text.to_string(), usage, None))
 }

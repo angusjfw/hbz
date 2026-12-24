@@ -30,6 +30,7 @@ if mode == "die":
 if mode == "hang":
     time.sleep(60)
 result = {"type": "result", "is_error": False, "result": '{"commands": ["git log"]}',
+          "total_cost_usd": 0.0025,
           "usage": {"input_tokens": 10, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 5, "output_tokens": 7}}
 if mode.startswith("status "):
     result |= {"is_error": True, "api_error_status": int(mode.split()[1]), "result": "details: " + message["message"]["content"][0]["text"]}
