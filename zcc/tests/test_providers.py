@@ -133,6 +133,9 @@ class ClaudeApi(ProviderTest):
         kind, text = home.suggest("git l")
         self.assertEqual(kind, "err")
         self.assertIn("set TEST_KEY", text)
+        # Nor is another key used in its place.
+        home.env["ANTHROPIC_API_KEY"] = "someone-elses"
+        self.assertEqual(home.suggest("git l")[0], "err")
         self.assertEqual(server.requests, [])
 
 

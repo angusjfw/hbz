@@ -199,12 +199,14 @@ fn claude_may_see(name: &str) -> bool {
         || ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"].iter().any(|p| p.eq_ignore_ascii_case(name))
 }
 
-/// The Claude API. Without a key in `key_env` the SDK looks for a login made with
-/// `ant auth login`.
+/// The Claude API. If no other key was named, the SDK also looks for a login made
+/// with `ant auth login`.
 async fn anthropic(url: &str, key_env: &str, effort: &str, model: &str, prompt: &Prompt, limit: Duration) -> Outcome {
     let builder = match std::env::var(key_env) {
         Ok(key) if !key.is_empty() => ClientBuilder::new().api_key(key),
-        _ => ClientBuilder::from_env(),
+        _ if key_env == "ANTHROPIC_API_KEY" => ClientBuilder::from_env(),
+        // Not another key in its place: that could be someone else's bill.
+        _ => return Err(format!("no Claude API key: set {key_env}")),
     };
     let client = builder
         .base_url(url)
