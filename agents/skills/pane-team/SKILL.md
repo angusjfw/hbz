@@ -117,7 +117,8 @@ them; the worker follows the repo's own rules, and CI runs the full suites.
 ## Keep track
 
 For work longer than a few exchanges, keep a short status file (who is doing
-what, what's done, what's blocked) in the working directory or `docs/plans/`.
+what, what's done, what's blocked) where the workspace keeps working notes, or
+in the repo's gitignored `docs/plans/`. Don't commit it, and delete it at the end.
 Messages scroll away; the file is what you and the user come back to.
 
 ## Finish
