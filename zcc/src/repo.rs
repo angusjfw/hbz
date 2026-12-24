@@ -11,9 +11,10 @@ pub fn root(dir: &Path) -> PathBuf {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     git(&dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .map(|common| PathBuf::from(common.trim_end()))
-        // A bare repository or a submodule has no `.git` directory to step out of.
         .and_then(|common| common.ends_with(".git").then(|| common.parent().map(Path::to_path_buf))?)
         .and_then(|root| root.canonicalize().ok())
+        // A bare repository or a submodule has no `.git` directory to step out of.
+        .or_else(|| top(&dir))
         .unwrap_or(dir)
 }
 
@@ -23,14 +24,22 @@ pub fn top(dir: &Path) -> Option<PathBuf> {
     PathBuf::from(top.trim_end()).canonicalize().ok()
 }
 
-/// Where `path` would be in the main copy of its repository, if it is in a
-/// worktree. Answers about the main copy count for its worktrees.
-pub fn twin(path: &Path, root: &Path) -> PathBuf {
-    let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    // A worktree can be inside the main copy, so being below `root` settles nothing.
-    top(dir)
-        .and_then(|top| path.strip_prefix(top).ok().map(|rest| root.join(rest).components().collect()))
-        .unwrap_or_else(|| root.to_path_buf())
+/// `path`, and the same place in the main copy if it is in a worktree. A
+/// repository can be inside another, such as a submodule in a worktree, so each
+/// one around it counts. An answer about any of them is about `path`.
+pub fn places(path: &Path) -> Vec<PathBuf> {
+    let mut places = vec![path.to_path_buf()];
+    let mut dir = Some(if path.is_dir() { path } else { path.parent().unwrap_or(path) }.to_path_buf());
+    while let Some(top) = dir.and_then(|dir| top(&dir)) {
+        if let Ok(rest) = path.strip_prefix(&top) {
+            let place = root(&top).join(rest).components().collect();
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        dir = top.parent().map(Path::to_path_buf);
+    }
+    places
 }
 
 /// Read-only git: no locks taken, no hooks or helpers from the repository run.

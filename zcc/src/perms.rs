@@ -130,7 +130,7 @@ impl<'a> Perms<'a> {
     /// Whether `path` may be read, and the directory to ask about if that isn't
     /// settled. The nearest answer above a path decides, so one directory can be
     /// kept out of an approved one. In a worktree the answer for the same place in
-    /// the main copy counts too, and either can say never.
+    /// the main copy counts too, and any of them can say never.
     pub fn directory(&self, path: &Path) -> (Access, PathBuf) {
         let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
         let root = repo::root(dir);
@@ -146,9 +146,10 @@ impl<'a> Perms<'a> {
                 }
             })
         };
-        let access = match (nearest(path), nearest(&repo::twin(path, &root))) {
-            (Some(Answer::Never), _) | (_, Some(Answer::Never)) => Access::No,
-            (None, None) => Access::Ask,
+        let answers: Vec<Answer> = repo::places(path).iter().filter_map(|place| nearest(place)).collect();
+        let access = match answers.as_slice() {
+            [] => Access::Ask,
+            all if all.contains(&Answer::Never) => Access::No,
             _ => Access::Yes,
         };
         (access, root)

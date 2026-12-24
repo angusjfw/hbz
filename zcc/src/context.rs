@@ -186,8 +186,7 @@ fn directory(request: &Request, config: &Config, perms: &Perms) -> String {
 }
 
 fn git(cwd: &Path, kept_out: &[PathBuf]) -> Option<String> {
-    // Kept out here, or in the main copy if this is a worktree.
-    let tops = [repo::top(cwd)?, repo::root(cwd)];
+    let tops = repo::places(&repo::top(cwd)?);
     let hidden: Vec<String> = kept_out
         .iter()
         .flat_map(|dir| tops.iter().filter_map(|top| dir.strip_prefix(top).ok()))

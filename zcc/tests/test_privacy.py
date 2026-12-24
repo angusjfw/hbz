@@ -167,6 +167,57 @@ class Directories(BinaryTest):
         self.assertIn("?? SEEN", sent)
         self.assertNotIn("HIDDEN", sent)
 
+    def with_submodule(self):
+        """A repository with a submodule, `sub`, and a worktree of it that has one too."""
+        home = self.home("")
+        lib, tree = home.home / "lib", home.home / "tree"
+        for path in (lib / "private/x", lib / "a/a/x", home.work / "x"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
+        for at in (lib, home.work):
+            self.git(home, at, "init", "-q")
+            if at == home.work:
+                self.git(home, at, "submodule", "--quiet", "add", str(lib), "sub")
+            self.git(home, at, "add", ".")
+            self.git(home, at, "commit", "-qm", "x")
+        self.git(home, home.work, "worktree", "add", "-q", str(tree))
+        self.git(home, tree, "submodule", "--quiet", "update", "--init")
+        return home, tree
+
+    def git(self, home, at, *args):
+        settings = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always"]
+        subprocess.run(["git", *settings, *args], cwd=at, env=home.env, check=True, capture_output=True)
+
+    def test_a_submodule_kept_out_is_kept_out_of_worktrees(self):
+        for closed, tops in (("sub", ("work", "tree")), ("sub/private", ("work", "tree", "work/sub", "tree/sub"))):
+            home, tree = self.with_submodule()
+            home.zcc("permissions", "set", "dir:.", "always")
+            home.zcc("permissions", "set", f"dir:{closed}", "never")
+            for i, top in enumerate(tops):
+                with self.subTest(closed=closed, top=top):
+                    at = home.home / top
+                    inside = at / ("private" if top.endswith("sub") else closed)
+                    (inside / "HIDDEN").write_text("HIDDEN")
+                    (at / "SEEN").write_text("")
+                    home.model(("you looked up", {"commands": ["x"]}), (".", {"need": [
+                        {"find": "*"}, {"list": str(inside)}, {"read": str(inside / "HIDDEN")}]}))
+                    before = len(home.prompts())
+                    self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=at), ["ok", "x"])
+                    # The request names the file, so look only at what came back.
+                    sent = "".join(home.prompts()[before:]).replace(str(inside / "HIDDEN"), "")
+                    sent = sent.replace(str(inside / "HIDDEN").replace(str(home.home), "~"), "")
+                    self.assertIn("?? SEEN", sent)
+                    self.assertNotIn("HIDDEN", sent)
+
+    def test_a_folder_is_asked_about_as_part_of_its_submodule_or_worktree(self):
+        home, tree = self.with_submodule()
+        self.git(home, home.home, "clone", "-q", "--bare", str(home.home / "lib"), "bare")
+        self.git(home, home.home / "bare", "worktree", "add", "-q", str(home.home / "checkout"))
+        home.model((".", {"need": [{"list": "."}]}))
+        for i, top in enumerate((home.work / "sub", tree / "sub", home.home / "checkout")):
+            with self.subTest(top=top):
+                self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=top / "a")[:2], ["ask", f"dir:{top}"])
+
     def test_key_files_are_refused_without_asking(self):
         home = self.home("")
         (home.home / ".ssh").mkdir()
