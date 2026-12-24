@@ -179,20 +179,24 @@ fn directory(request: &Request, config: &Config, perms: &Perms) -> String {
     }
     let mut parts = vec![at];
     if config.context.git {
-        parts.extend(git(&cwd, &perms.kept_out()));
+        parts.extend(git(&cwd, perms));
     }
     parts.push(format!("Files here:\n{}", shortened(&lookup::list(&cwd), 80)));
     parts.join("\n")
 }
 
-fn git(cwd: &Path, kept_out: &[PathBuf]) -> Option<String> {
-    let tops = repo::places(&repo::top(cwd)?);
-    let hidden: Vec<String> = kept_out
+fn git(cwd: &Path, perms: &Perms) -> Option<String> {
+    let top = repo::top(cwd)?;
+    // Only one directory of the repository may have been allowed.
+    let within = if perms.directory(&top).0 == Access::Yes { ":/" } else { "." };
+    let tops = repo::places(&top);
+    let hidden: Vec<String> = perms
+        .kept_out()
         .iter()
         .flat_map(|dir| tops.iter().filter_map(|top| dir.strip_prefix(top).ok()))
         .map(|dir| format!(":(top,exclude,literal){}", dir.display()))
         .collect();
-    let mut args = vec!["status", "--short", "--branch", "--untracked-files=normal", "--", ":/"];
+    let mut args = vec!["status", "--short", "--branch", "--untracked-files=normal", "--", within];
     args.extend(hidden.iter().map(String::as_str));
     let status = repo::git(cwd, &args)?;
     let mut text = format!("git status:\n{}", shortened(status.trim_end(), 25));
@@ -202,8 +206,7 @@ fn git(cwd: &Path, kept_out: &[PathBuf]) -> Option<String> {
     if let Some(branches) = repo::git(cwd, &["branch", "--sort=-committerdate", "--format=%(refname:short)"]) {
         text.push_str(&format!("\nBranches, newest first:\n{}", shortened(branches.trim_end(), 15)));
     }
-    let top = repo::git(cwd, &["rev-parse", "--show-toplevel"]).map(|t| PathBuf::from(t.trim_end()));
-    if let Some(top) = top.filter(|t| canonical(t) != *cwd) {
+    if top != *cwd {
         text.push_str(&format!("\nTop of the repository: {}", repo::tilde(&top)));
     }
     Some(text)

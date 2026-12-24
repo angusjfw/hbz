@@ -7,37 +7,49 @@ use std::{
 
 /// The main copy of the git repository `dir` is in, so every worktree gives the
 /// same answer. `dir` itself outside git.
+///
+/// An answer about one place counts for another here, and `.git` can say anything,
+/// so the main copy has to agree.
 pub fn root(dir: &Path) -> PathBuf {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let Some(common) = common(&dir) else { return dir };
-    let main = if common.ends_with(".git") {
-        common.parent().map(Path::to_path_buf)
-    } else {
-        // A submodule's says where its main copy is. A bare repository has none.
-        submodule(&common)
-    };
-    main.or_else(|| top(&dir)).unwrap_or(dir)
+    let Some(top) = top(&dir) else { return dir };
+    main_copy(&top).unwrap_or(top)
 }
 
 /// The top of the working copy `dir` is in, which for a worktree isn't `root`.
 pub fn top(dir: &Path) -> Option<PathBuf> {
-    let top = git(dir, &["rev-parse", "--show-toplevel"])?;
+    let dir = dir.canonicalize().ok()?;
+    let top = git(&dir, &["rev-parse", "--show-toplevel"])?;
     let top = PathBuf::from(top.trim_end()).canonicalize().ok()?;
     // A repository's settings can name any directory.
-    dir.starts_with(&top).then_some(top)
+    let holder = dir.ancestors().find(|dir| dir.join(".git").symlink_metadata().is_ok())?;
+    (holder == top).then_some(top)
 }
 
-/// The git directory that a repository's worktrees share.
-fn common(dir: &Path) -> Option<PathBuf> {
-    let common = git(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-    PathBuf::from(common.trim_end()).canonicalize().ok()
+fn main_copy(top: &Path) -> Option<PathBuf> {
+    let (shared, own) = git_dirs(top)?;
+    let main = if shared.ends_with(".git") {
+        shared.parent()?.to_path_buf()
+    } else {
+        // A submodule's says where its main copy is. A bare repository has none.
+        let settings = shared.join("config");
+        let main = git(&shared, &["config", "--file", &settings.to_string_lossy(), "core.worktree"])?;
+        let main = shared.join(main.trim_end()).canonicalize().ok()?;
+        (is_linked(&main) && git_dirs(&main)?.0 == shared).then_some(main)?
+    };
+    let listed = || {
+        let link = std::fs::read_to_string(own.join("gitdir")).ok()?;
+        let link = own.join(link.trim_end()).parent()?.canonicalize().ok()?;
+        (own.starts_with(shared.join("worktrees")) && link == top).then_some(())
+    };
+    (main == top || listed().is_some()).then_some(main)
 }
 
-fn submodule(shared: &Path) -> Option<PathBuf> {
-    let main = git(shared, &["config", "--file", &shared.join("config").to_string_lossy(), "core.worktree"])?;
-    let main = shared.join(main.trim_end()).canonicalize().ok()?;
-    // Only if that directory says the same.
-    (is_linked(&main) && common(&main)? == shared).then_some(main)
+/// The git directory a repository's worktrees share, and this one's own.
+fn git_dirs(top: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dirs = git(top, &["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"])?;
+    let mut dirs = dirs.lines().map(|dir| PathBuf::from(dir).canonicalize().ok());
+    Some((dirs.next()??, dirs.next()??))
 }
 
 /// Whether `dir` is the top of a worktree or a submodule, where `.git` is a file.

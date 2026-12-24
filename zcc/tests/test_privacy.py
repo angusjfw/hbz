@@ -240,6 +240,47 @@ class Directories(BinaryTest):
                 self.git(home, home.home, "config", "--file", "store/config", "core.worktree", str(claim))
                 self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=odd)[0], "ask")
 
+    def test_a_directory_cannot_claim_to_be_a_worktree(self):
+        home, _ = self.with_submodule()
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.model((".", {"need": [{"list": "."}]}))
+        for i, claim in enumerate((".git", ".git/worktrees/tree", ".git/modules/sub")):
+            with self.subTest(claim=claim):
+                at = home.home / f"claim{i}"
+                at.mkdir()
+                (at / ".git").write_text(f"gitdir: {home.work / claim}")
+                self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=at)[:2], ["ask", f"dir:{at}"])
+
+    def test_nor_can_one_with_its_own_git_directory(self):
+        home, _ = self.with_submodule()
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.model((".", {"need": [{"list": "."}]}))
+        at = home.home / "claim"
+        (at / ".git").mkdir(parents=True)
+        for name, text in (("HEAD", "ref: refs/heads/x"), ("commondir", home.work / ".git"), ("gitdir", at / ".git")):
+            (at / ".git" / name).write_text(f"{text}\n")
+        self.assertEqual(home.suggest("a", cwd=at)[:2], ["ask", f"dir:{at}"])
+
+    def test_git_status_stays_in_what_is_allowed(self):
+        home = self.home("", files={"repo/open/x": "", "repo/other/x": ""})
+        repo = home.work / "repo"
+        self.git(home, repo, "init", "-q")
+        self.git(home, repo, "add", ".")
+        for name in ("OUTSIDE", "repo/other/HIDDEN", "repo/open/SEEN"):
+            (home.work / name).write_text("")
+        home.model((".", {"commands": ["x"]}))
+        # Only one folder of it was allowed.
+        home.zcc("permissions", "set", "dir:repo/open", "always")
+        self.assertEqual(home.suggest("a", "1-1-1", cwd=repo / "open"), ["ok", "x"])
+        sent = "".join(home.prompts())
+        self.assertIn("?? SEEN", sent)
+        self.assertNotIn("HIDDEN", sent)
+        # The repository says it covers the directory around it.
+        self.git(home, repo, "config", "core.worktree", str(home.work))
+        home.zcc("permissions", "set", "dir:repo", "always")
+        self.assertEqual(home.suggest("a", "1-1-2", cwd=repo), ["ok", "x"])
+        self.assertNotIn("OUTSIDE", "".join(home.prompts()))
+
     def test_git_settings_in_the_shell_do_not_move_a_directory(self):
         home, tree = self.with_submodule()
         home.zcc("permissions", "set", "dir:.", "always")
