@@ -20,6 +20,7 @@ Dotfiles for a minimal, keyboard-driven dev setup. Public repo.
 - `agents/skills/` — skills shared by Claude Code and pi, each linked into `~/.claude/skills/` and `~/.pi/agent/skills/`
 - `browser/` — browser MCP servers for both agents (logged-in Chrome via chrome-devtools-mcp, isolated headless Playwright) + a launchd reaper for stray agent browsers
 - `amx/` — agent session CLI behind the `amx*` skills and pane-team, linked to `~/.local/bin/amx`
+- `zcc/` — shell command assistant for zsh (Rust), installed to `~/.local/bin/zcc`; `make zcc-test` after changes, `make zcc-eval` after changing its prompt or context
 - `claude/` — Claude Code settings and hooks (symlinked to `~/.claude/`)
 - `pi/` — pi coding agent settings, models, extensions (symlinked to `~/.pi/agent/`); local model Modelfiles
 - `worktrunk/` — git worktree management (symlinked to `~/.config/worktrunk/`)

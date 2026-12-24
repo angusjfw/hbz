@@ -1,0 +1,289 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 704 241" width="704" height="241" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14">
+<rect width="100%" height="100%" rx="8" fill="#FFFFF0"/>
+<style>g{visibility:hidden}
+@keyframes f0{0.000%,3.715%{visibility:visible}3.716%,100%{visibility:hidden}}#f0{animation:f0 16.9s step-end infinite}
+@keyframes f1{0%,3.716%{visibility:hidden}3.717%,4.268%{visibility:visible}4.269%,100%{visibility:hidden}}#f1{animation:f1 16.9s step-end infinite}
+@keyframes f2{0%,4.269%{visibility:hidden}4.270%,4.800%{visibility:visible}4.801%,100%{visibility:hidden}}#f2{animation:f2 16.9s step-end infinite}
+@keyframes f3{0%,4.801%{visibility:hidden}4.802%,5.992%{visibility:visible}5.993%,100%{visibility:hidden}}#f3{animation:f3 16.9s step-end infinite}
+@keyframes f4{0%,5.993%{visibility:hidden}5.994%,6.537%{visibility:visible}6.538%,100%{visibility:hidden}}#f4{animation:f4 16.9s step-end infinite}
+@keyframes f5{0%,6.538%{visibility:hidden}6.539%,7.104%{visibility:visible}7.105%,100%{visibility:hidden}}#f5{animation:f5 16.9s step-end infinite}
+@keyframes f6{0%,7.105%{visibility:hidden}7.106%,7.689%{visibility:visible}7.690%,100%{visibility:hidden}}#f6{animation:f6 16.9s step-end infinite}
+@keyframes f7{0%,7.690%{visibility:hidden}7.691%,8.864%{visibility:visible}8.865%,100%{visibility:hidden}}#f7{animation:f7 16.9s step-end infinite}
+@keyframes f8{0%,8.865%{visibility:hidden}8.866%,9.462%{visibility:visible}9.463%,100%{visibility:hidden}}#f8{animation:f8 16.9s step-end infinite}
+@keyframes f9{0%,9.463%{visibility:hidden}9.464%,10.026%{visibility:visible}10.027%,100%{visibility:hidden}}#f9{animation:f9 16.9s step-end infinite}
+@keyframes f10{0%,10.027%{visibility:hidden}10.028%,10.567%{visibility:visible}10.568%,100%{visibility:hidden}}#f10{animation:f10 16.9s step-end infinite}
+@keyframes f11{0%,10.568%{visibility:hidden}10.569%,10.841%{visibility:visible}10.842%,100%{visibility:hidden}}#f11{animation:f11 16.9s step-end infinite}
+@keyframes f12{0%,10.842%{visibility:hidden}10.843%,17.931%{visibility:visible}17.932%,100%{visibility:hidden}}#f12{animation:f12 16.9s step-end infinite}
+@keyframes f13{0%,17.932%{visibility:hidden}17.933%,26.056%{visibility:visible}26.057%,100%{visibility:hidden}}#f13{animation:f13 16.9s step-end infinite}
+@keyframes f14{0%,26.057%{visibility:hidden}26.058%,34.600%{visibility:visible}34.601%,100%{visibility:hidden}}#f14{animation:f14 16.9s step-end infinite}
+@keyframes f15{0%,34.601%{visibility:hidden}34.602%,37.219%{visibility:visible}37.220%,100%{visibility:hidden}}#f15{animation:f15 16.9s step-end infinite}
+@keyframes f16{0%,37.220%{visibility:hidden}37.221%,37.817%{visibility:visible}37.818%,100%{visibility:hidden}}#f16{animation:f16 16.9s step-end infinite}
+@keyframes f17{0%,37.818%{visibility:hidden}37.819%,38.413%{visibility:visible}38.414%,100%{visibility:hidden}}#f17{animation:f17 16.9s step-end infinite}
+@keyframes f18{0%,38.414%{visibility:hidden}38.415%,38.963%{visibility:visible}38.964%,100%{visibility:hidden}}#f18{animation:f18 16.9s step-end infinite}
+@keyframes f19{0%,38.964%{visibility:hidden}38.965%,39.458%{visibility:visible}39.459%,100%{visibility:hidden}}#f19{animation:f19 16.9s step-end infinite}
+@keyframes f20{0%,39.459%{visibility:hidden}39.460%,40.039%{visibility:visible}40.040%,100%{visibility:hidden}}#f20{animation:f20 16.9s step-end infinite}
+@keyframes f21{0%,40.040%{visibility:hidden}40.041%,40.604%{visibility:visible}40.605%,100%{visibility:hidden}}#f21{animation:f21 16.9s step-end infinite}
+@keyframes f22{0%,40.605%{visibility:hidden}40.606%,41.152%{visibility:visible}41.153%,100%{visibility:hidden}}#f22{animation:f22 16.9s step-end infinite}
+@keyframes f23{0%,41.153%{visibility:hidden}41.154%,41.716%{visibility:visible}41.717%,100%{visibility:hidden}}#f23{animation:f23 16.9s step-end infinite}
+@keyframes f24{0%,41.717%{visibility:hidden}41.718%,42.314%{visibility:visible}42.315%,100%{visibility:hidden}}#f24{animation:f24 16.9s step-end infinite}
+@keyframes f25{0%,42.315%{visibility:hidden}42.316%,42.886%{visibility:visible}42.887%,100%{visibility:hidden}}#f25{animation:f25 16.9s step-end infinite}
+@keyframes f26{0%,42.887%{visibility:hidden}42.888%,43.499%{visibility:visible}43.500%,100%{visibility:hidden}}#f26{animation:f26 16.9s step-end infinite}
+@keyframes f27{0%,43.500%{visibility:hidden}43.501%,44.040%{visibility:visible}44.041%,100%{visibility:hidden}}#f27{animation:f27 16.9s step-end infinite}
+@keyframes f28{0%,44.041%{visibility:hidden}44.042%,44.651%{visibility:visible}44.652%,100%{visibility:hidden}}#f28{animation:f28 16.9s step-end infinite}
+@keyframes f29{0%,44.652%{visibility:hidden}44.653%,45.286%{visibility:visible}45.287%,100%{visibility:hidden}}#f29{animation:f29 16.9s step-end infinite}
+@keyframes f30{0%,45.287%{visibility:hidden}45.288%,45.909%{visibility:visible}45.910%,100%{visibility:hidden}}#f30{animation:f30 16.9s step-end infinite}
+@keyframes f31{0%,45.910%{visibility:hidden}45.911%,46.387%{visibility:visible}46.388%,100%{visibility:hidden}}#f31{animation:f31 16.9s step-end infinite}
+@keyframes f32{0%,46.388%{visibility:hidden}46.389%,46.964%{visibility:visible}46.965%,100%{visibility:hidden}}#f32{animation:f32 16.9s step-end infinite}
+@keyframes f33{0%,46.965%{visibility:hidden}46.966%,52.574%{visibility:visible}52.575%,100%{visibility:hidden}}#f33{animation:f33 16.9s step-end infinite}
+@keyframes f34{0%,52.575%{visibility:hidden}52.576%,60.644%{visibility:visible}60.645%,100%{visibility:hidden}}#f34{animation:f34 16.9s step-end infinite}
+@keyframes f35{0%,60.645%{visibility:hidden}60.646%,70.328%{visibility:visible}70.329%,100%{visibility:hidden}}#f35{animation:f35 16.9s step-end infinite}
+@keyframes f36{0%,70.329%{visibility:hidden}70.330%,77.649%{visibility:visible}77.650%,100%{visibility:hidden}}#f36{animation:f36 16.9s step-end infinite}
+@keyframes f37{0%,77.650%{visibility:hidden}77.651%,85.127%{visibility:visible}85.128%,100%{visibility:hidden}}#f37{animation:f37 16.9s step-end infinite}
+@keyframes f38{0%,85.128%{visibility:hidden}85.129%,85.380%{visibility:visible}85.381%,100%{visibility:hidden}}#f38{animation:f38 16.9s step-end infinite}
+@keyframes f39{0%,85.381%{visibility:hidden}85.382%,99.998%{visibility:visible}99.999%,100%{visibility:hidden}}#f39{animation:f39 16.9s step-end infinite}
+</style>
+<g id="f0">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+</g>
+<g id="f1">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="16.8"> r</text>
+</g>
+<g id="f2">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="25.2"> ru</text>
+</g>
+<g id="f3">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="33.6"> run</text>
+</g>
+<g id="f4">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="50.4"> run t</text>
+</g>
+<g id="f5">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="58.8"> run th</text>
+</g>
+<g id="f6">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="67.2"> run thi</text>
+</g>
+<g id="f7">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="75.6"> run this</text>
+</g>
+<g id="f8">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="92.4"> run this a</text>
+</g>
+<g id="f9">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="100.8"> run this ap</text>
+</g>
+<g id="f10">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="109.2"> run this app</text>
+</g>
+<g id="f11">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="109.2"> run this app</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Ctrl-G</text>
+</g>
+<g id="f12">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="109.2"> run this app</text>
+<text x="133.6" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Ctrl-G</text>
+</g>
+<g id="f13">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="109.2"> run this app</text>
+<text x="133.6" y="68.2" fill="#999957" xml:space="preserve" textLength="126.0">  ⇥ npm run dev</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Ctrl-G</text>
+</g>
+<g id="f14">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="100.8"> npm run dev</text>
+<text x="125.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="25.2">  ✦</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Tab</text>
+</g>
+<g id="f15">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="32.8" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="25.2">  ✦</text>
+</g>
+<g id="f16">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="16.8"> b</text>
+<text x="41.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f17">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="25.2"> bi</text>
+<text x="49.6" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f18">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="33.6"> big</text>
+<text x="58.0" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f19">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="42.0"> bigg</text>
+<text x="66.4" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f20">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="50.4"> bigge</text>
+<text x="74.8" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f21">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="58.8"> bigges</text>
+<text x="83.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f22">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="67.2"> biggest</text>
+<text x="91.6" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f23">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="75.6"> biggest </text>
+<text x="100.0" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f24">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="84.0"> biggest f</text>
+<text x="108.4" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f25">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="92.4"> biggest fi</text>
+<text x="116.8" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f26">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="100.8"> biggest fil</text>
+<text x="125.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f27">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="109.2"> biggest file</text>
+<text x="133.6" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f28">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="117.6"> biggest files</text>
+<text x="142.0" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f29">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="126.0"> biggest files </text>
+<text x="150.4" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f30">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="134.4"> biggest files h</text>
+<text x="158.8" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f31">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="142.8"> biggest files he</text>
+<text x="167.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f32">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="151.2"> biggest files her</text>
+<text x="175.6" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f33">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="159.6"> biggest files here</text>
+<text x="184.0" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  ✦ …</text>
+</g>
+<g id="f34">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="159.6"> biggest files here</text>
+<text x="184.0" y="68.2" fill="#999957" xml:space="preserve" textLength="277.2">  ⇥ du -ah . | sort -rh | head -5</text>
+<text x="461.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  1/2</text>
+</g>
+<g id="f35">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="159.6"> biggest files here</text>
+<text x="184.0" y="68.2" fill="#999957" xml:space="preserve" textLength="235.2">  ⇥ find . -type f -size +1M</text>
+<text x="419.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  2/2</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Up</text>
+</g>
+<g id="f36">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="159.6"> biggest files here</text>
+<text x="184.0" y="68.2" fill="#999957" xml:space="preserve" textLength="277.2">  ⇥ du -ah . | sort -rh | head -5</text>
+<text x="461.2" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="42.0">  1/2</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Down</text>
+</g>
+<g id="f37">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="252.0"> du -ah . | sort -rh | head -5</text>
+<text x="276.4" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="25.2">  ✦</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Tab</text>
+</g>
+<g id="f38">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="252.0"> du -ah . | sort -rh | head -5</text>
+<text x="276.4" y="68.2" fill="#6AA7A8" xml:space="preserve" textLength="25.2">  ✦</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Enter</text>
+</g>
+<g id="f39">
+<text x="16.0" y="49.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="68.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="24.4" y="68.2" fill="#424242" xml:space="preserve" textLength="252.0"> du -ah . | sort -rh | head -5</text>
+<text x="16.0" y="87.2" fill="#424242" xml:space="preserve" textLength="50.4"> 12K	.</text>
+<text x="16.0" y="106.2" fill="#424242" xml:space="preserve" textLength="168.0">4.0K	./src/basket.ts</text>
+<text x="16.0" y="125.2" fill="#424242" xml:space="preserve" textLength="84.0">4.0K	./src</text>
+<text x="16.0" y="144.2" fill="#424242" xml:space="preserve" textLength="134.4">4.0K	./README.md</text>
+<text x="16.0" y="163.2" fill="#424242" xml:space="preserve" textLength="159.6">4.0K	./package.json</text>
+<text x="16.0" y="201.2" fill="#2A8DC5" xml:space="preserve" textLength="109.2">~/sample-shop</text>
+<text x="16.0" y="220.2" fill="#8888C7" xml:space="preserve" textLength="8.4">❯</text>
+<text x="688.0" y="225" text-anchor="end" fill="#424242" font-weight="bold">Enter</text>
+</g>
+</svg>

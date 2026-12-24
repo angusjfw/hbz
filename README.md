@@ -15,6 +15,8 @@ differences handled with conditional sourcing in shared files.
 
 `agents/`, `claude/`, `pi/` — AI tool config, symlinked to `~/.claude/` and `~/.pi/agent/`. Skills in `agents/skills/` are shared by both.
 
+`zcc/` — command suggestions in zsh from an LLM, as ghost text.
+
 ##### 🍏 Mac
 `ghostty/` terminal config. `brew/` for packages.
 

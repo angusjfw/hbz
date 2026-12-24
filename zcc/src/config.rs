@@ -188,3 +188,24 @@ impl Config {
         Ok((provider, model.to_string()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_readme_shows_the_defaults() {
+        let readme = include_str!("../README.md");
+        let blocks: Vec<&str> = readme.split("```toml\n").skip(1).filter_map(|b| b.split("```").next()).collect();
+        let [models, providers, settings] = blocks[..] else { panic!("three blocks of settings") };
+        let default = format!("{:?}", Config::default());
+        for block in [models, settings] {
+            assert_eq!(format!("{:?}", toml::from_str::<Config>(block).unwrap()), default);
+        }
+        for line in settings.lines().filter(|l| l.contains(" = ")) {
+            let key = line.split(" = ").next().unwrap();
+            assert!(default.contains(&format!("{key}: ")), "{key}");
+        }
+        assert_eq!(toml::from_str::<Config>(providers).unwrap().providers.len(), 2);
+    }
+}

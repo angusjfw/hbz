@@ -2,7 +2,7 @@ DIR=$(shell pwd)
 N_PREFIX ?= $(HOME)/.n
 WT_VERSION ?= 0.80.0
 
-.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi firmware help
+.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi firmware zcc zcc-test zcc-eval help
 
 install: mac ## Default target: full macOS install
 
@@ -103,6 +103,17 @@ agent-deck-daemon: agent-deck ## Install + start launchd agent for agent-deck (m
 	    2>/dev/null && exit 0; \
 	  sleep 0.5; \
 	done; echo "could not bootstrap io.hbz.agent-deck" >&2; exit 1
+
+zcc: ## Build + install the shell command assistant (needs rust)
+	cd ${DIR}/zcc && cargo build --release
+	mkdir -p ~/.local/bin
+	install -m 755 ${DIR}/zcc/target/release/zcc ~/.local/bin/zcc
+
+zcc-test: ## Test zcc, without a model
+	cd ${DIR}/zcc && cargo test --quiet && cargo build --quiet && tests/run.py
+
+zcc-eval: ## Run zcc's evals on the models in its config (costs tokens)
+	cd ${DIR}/zcc && cargo build --release --quiet && evals/run.py
 
 QMK_FORK ?= ~/dev/zsa-qmk
 
