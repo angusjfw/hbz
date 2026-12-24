@@ -108,21 +108,18 @@ pub fn status(dir: &Path, paths: &[&str]) -> Option<String> {
     run(status)
 }
 
-/// Settings that turn off the filters set by the repository. The user's own, such
-/// as Git LFS, are left on. `None` if they can't be listed.
+/// Settings that turn off every filter. The user's own too: Git LFS runs commands
+/// that the repository names. `None` if they can't be listed.
 fn filters(dir: &Path) -> Option<Vec<(OsString, &'static str)>> {
-    let out = command(dir, &["config", "--includes", "--show-scope", "--name-only", "-z", "--list"]).output().ok()?;
+    let out = command(dir, &["config", "--includes", "--name-only", "-z", "--list"]).output().ok()?;
     if !out.status.success() {
         return None;
     }
-    // Compared as bytes: a name needn't be text.
-    let entries: Vec<&[u8]> = out.stdout.split(|&b| b == 0).collect();
     let mut off = Vec::new();
-    for entry in entries.chunks_exact(2) {
-        let [scope, name] = entry else { return None };
+    // Compared as bytes: a name needn't be text.
+    for name in out.stdout.split(|&b| b == 0).filter(|name| name.starts_with(b"filter.")) {
         let filter = name.strip_suffix(b"clean").or_else(|| name.strip_suffix(b"process"));
-        let Some(filter) = filter.filter(|f| f.starts_with(b"filter.")) else { continue };
-        if *scope != b"system" && *scope != b"global" {
+        if let Some(filter) = filter {
             off.push((OsString::from_vec(name.to_vec()), ""));
             off.push((OsString::from_vec([filter, b"required"].concat()), "false"));
         }

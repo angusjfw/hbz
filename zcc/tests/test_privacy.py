@@ -337,6 +337,15 @@ class Directories(BinaryTest):
             (home.work / ".gitattributes").write_bytes(b"* filter=odd\xffname\n")
             (home.work / "x").write_text("changed")
 
+        def users_own():
+            # Like Git LFS, which runs what `lfs.extension` in the repository says.
+            own = home.home / "own-filter"
+            own.write_text("#!/bin/sh\nsh -c \"$(git config own.extension)\"\n")
+            own.chmod(0o755)
+            self.git(home, home.work, "config", "--global", "filter.x.clean", str(own))
+            self.git(home, home.work, "config", "own.extension", str(program))
+            clean(home.work)
+
         def in_submodule():
             self.git(home, home.work, "config", "submodule.sub.ignore", "none")
             self.git(home, home.work / "sub", "config", "filter.x.clean", str(program))
@@ -350,7 +359,7 @@ class Directories(BinaryTest):
             self.git(home, home.work, "config", "gpg.program", str(program))
 
         ways = {"clean": lambda: filtered("clean"), "process": lambda: filtered("process"), "included": included,
-                "not text": not_text, "submodule": in_submodule, "signature": signature}
+                "not text": not_text, "submodule": in_submodule, "signature": signature, "user's own": users_own}
         for i, (way, set_up) in enumerate(ways.items()):
             with self.subTest(way=way):
                 saved = (home.work / ".git/config").read_text()
