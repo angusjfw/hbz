@@ -160,3 +160,6 @@ pi() { _agent_listed command pi "$@" --session-control; }
 # amx: when an agent exits, its pane becomes this shell with the resume command typed
 [[ -n $AMX_RESUME ]] && print -z -- "$AMX_RESUME"
 unset AMX_RESUME
+
+# zcc: Ctrl-G suggests a command. Last, so it sees every other key binding.
+command -v zcc >/dev/null && eval "$(zcc init zsh)"
