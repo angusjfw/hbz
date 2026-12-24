@@ -1,6 +1,6 @@
 """The zsh layer, driven by key presses, with the plugins in daily use.
 
-Run with tests/shell/run.py. The replies come from fake-zcc.
+Run with tests/run.py. The replies come from fake-zcc.
 """
 
 from harness import ShellTest

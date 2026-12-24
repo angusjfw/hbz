@@ -1,0 +1,264 @@
+"""What must never be sent or kept.
+
+These look at everything the model was sent and every file in the state directory,
+not at the parts that are meant to be there.
+"""
+
+import json
+import subprocess
+import time
+
+from harness import BIN, BinaryTest, ShellTest
+
+ALLOW = 'directories = "allow"\nother_panes = "allow"\nglobal_history = "allow"'
+# Made up here; joined so that secret scanners leave this file alone.
+TOKEN = "ghp_" + "a1B2" * 9
+
+
+class Secrets(ShellTest):
+    def test_none_are_sent_or_kept(self):
+        env_secret = "correct-horse-battery"
+        sh = self.shell(fake=False, env={"SHOP_API_KEY": env_secret},
+                        files={"settings.ini": "db_password = hunter2-file\n", ".env": "X=hunter2-dotenv\n"},
+                        history=["export TOKEN=hunter2-history", "curl -u bob:hunter2-curl x.test/deploy"])
+        sh.config(context=ALLOW)
+        sh.model(("You keep short notes", {"note": "x", "scope": "here"}),
+                 ("you looked up", {"commands": ["curl -H 'Authorization: Bearer <secret-1>' x.test/deploy -v"]}),
+                 (".", {"need": [{"read": "settings.ini"}, {"read": ".env"}, {"history": "deploy token"}]}))
+        sh.run(f"echo {env_secret} {TOKEN}")
+        sh.run("echo PASSWORD=hunter2-recent")
+        for _ in range(2):
+            sh.settle()
+            sh.type("curl -H 'Authorization: Bearer hunter2-typed' x.test/deploy")
+            sh.press("toggle")
+            sh.shows("x.test/deploy -v")
+            # The suggestion has the real one put back.
+            self.assertIn("Bearer hunter2-typed' x.test/deploy -v", sh.line())
+            sh.press("tab")
+            sh.press("C-a", "C-k")
+            sh.type("true hunter2-typed --token hunter2-ran")
+            sh.settle()
+            sh.press("enter")
+            sh.wait(lambda: sh.lines() == [], "the line file to go")
+        sh.wait(lambda: (sh.state / "log.jsonl").read_text().count("\n") == 2, "the log")
+        sent, kept = "\n".join(sh.prompts()), sh.kept()
+        self.assertIn("settings.ini", sent)
+        self.assertIn("x.test/deploy", kept)
+        for secret in (env_secret, TOKEN, "hunter2-file", "hunter2-dotenv", "hunter2-history", "hunter2-curl",
+                       "hunter2-recent", "Bearer hunter2-typed", "hunter2-ran"):
+            self.assertNotIn(secret, sent)
+            self.assertNotIn(secret, kept)
+
+
+class Permission(ShellTest):
+    MARKS = ("FILE-MARK", "HISTORY-MARK", "PANE-MARK", "OTHER-MARK")
+
+    def marked(self, context):
+        sh = self.shell(fake=False, files={"FILE-MARK": "FILE-MARK"}, history=["ls HISTORY-MARK"])
+        sh.config(context=context)
+        (sh.home / "other").mkdir()
+        (sh.home / "other/x").write_text("OTHER-MARK")
+        sh.tmux("split-window", "-d", "echo PANE-MARK; sleep 60")
+        sh.wait(lambda: "PANE-MARK" in sh.tmux("capture-pane", "-p", "-t", "%1"), "the other pane")
+        sh.model(("you looked up", {"commands": ["ls -la"]}),
+                 (".", {"need": [{"list": "."}, {"history": "ls"}, {"pane": "%1"}, {"read": "../other/x"}]}))
+        return sh
+
+    def sent(self, sh):
+        text = "\n".join(sh.prompts())
+        return [m for m in self.MARKS if m in text]
+
+    def test_unanswered_questions_send_nothing(self):
+        sh = self.marked("")
+        sh.type("l")
+        sh.press("toggle")
+        sh.shows("read files in ~/work?")
+        sh.type("s")
+        sh.line_is("ls  ✦ read files in ~/work?  ⇥ to answer")
+        self.assertTrue(sh.prompts())
+        self.assertEqual(self.sent(sh), [])
+
+    def test_never_sends_nothing(self):
+        sh = self.marked("")
+        sh.type("ls")
+        sh.press("toggle")
+        for question in ("read files", "tmux panes", "shell history"):
+            sh.shows(question)
+            sh.type("3")
+        sh.shows("read files in ~/other?")
+        sh.press("tab")
+        sh.shows("[1]")
+        sh.type("3")
+        sh.line_is("ls -la")
+        self.assertEqual(self.sent(sh), [])
+        self.assertIn("denied", sh.prompts()[-1])
+
+    def test_the_config_can_deny_without_asking(self):
+        sh = self.marked('directories = "deny"\nother_panes = "deny"\nglobal_history = "deny"')
+        sh.type("ls")
+        sh.press("toggle")
+        sh.line_is("ls -la")
+        self.assertEqual(self.sent(sh), [])
+
+    def test_allowed_sources_are_sent(self):
+        # So the tests above can't pass by looking for the wrong thing.
+        sh = self.marked(ALLOW)
+        sh.type("ls")
+        sh.press("toggle")
+        sh.line_is("ls -la")
+        self.assertEqual(self.sent(sh), list(self.MARKS))
+
+
+class Directories(BinaryTest):
+    def test_a_link_out_of_an_approved_directory_is_asked_about(self):
+        home = self.home("")
+        (home.home / "outside").mkdir()
+        (home.home / "outside/x").write_text("OUTSIDE")
+        (home.work / "link").symlink_to(home.home / "outside/x")
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.model((".", {"need": [{"read": "link"}]}))
+        self.assertEqual(home.suggest("x")[:2], ["ask", f"dir:{home.home / 'outside'}"])
+        self.assertNotIn("OUTSIDE", "".join(home.prompts()))
+
+    def test_one_inside_can_be_kept_out(self):
+        home = self.home("", files={"private/x": "PRIVATE"})
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.zcc("permissions", "set", "dir:private", "never")
+        home.model(("not allowed: the user", {"say": "no"}), (".", {"need": [{"read": "private/x"}]}))
+        self.assertEqual(home.suggest("x"), ["say", "no"])
+        self.assertNotIn("PRIVATE", "".join(home.prompts()))
+
+
+class NotRecorded(ShellTest):
+    def quiet(self):
+        sh = self.shell(fake=False)
+        sh.config(context=ALLOW)
+        sh.model((".", {"commands": ["echo suggested"]}))
+        return sh
+
+    def absent(self, sh, mark):
+        """After another line has been asked about and recorded, `mark` is nowhere."""
+        sh.settle()
+        before = len(sh.prompts())
+        sh.type("echo after")
+        sh.press("toggle")
+        sh.shows("echo suggested")
+        sh.press("enter")
+        sh.wait(lambda: sh.lines() == [] and "echo after" in sh.kept(), "the next line to be recorded")
+        self.assertNotIn(mark, "\n".join(sh.prompts()[before:]))
+        self.assertNotIn(mark, sh.kept())
+
+    def test_a_line_run_after_turning_it_off(self):
+        sh = self.quiet()
+        sh.type("true QUIET-MARK")
+        sh.press("toggle")
+        sh.shows("echo suggested")
+        sh.press("toggle")
+        sh.wait(lambda: sh.lines() == [], "the line file to go")
+        sh.press("enter")
+        self.absent(sh, "QUIET-MARK")
+
+    def test_a_line_that_starts_with_a_space(self):
+        sh = self.quiet()
+        sh.type(" true QUIET-MARK")
+        sh.press("toggle")
+        sh.shows("echo suggested")
+        sh.press("enter")
+        self.absent(sh, "QUIET-MARK")
+
+    def test_turning_it_off_beats_a_request_still_running(self):
+        sh = self.quiet()
+        (sh.fake / "slow").write_text("0.5")
+        sh.type("true QUIET-MARK")
+        sh.press("toggle")
+        sh.wait(sh.prompts, "the request")
+        sh.press("toggle")
+        time.sleep(0.8)
+        self.assertEqual(sh.lines(), [])
+        self.assertNotIn("QUIET-MARK", sh.kept())
+
+    def test_recording_off_for_a_shell(self):
+        sh = self.quiet()
+        sh.run("zcc recording off --session")
+        sh.wait(lambda: "recording is off in this shell" in sh.screen(), "the answer")
+        sh.type("true QUIET-MARK")
+        sh.press("toggle")
+        sh.shows("echo suggested")
+        sh.press("enter")
+        sh.wait(lambda: sh.lines() == [], "the line file to go")
+        sh.settle()
+        self.assertNotIn("QUIET-MARK", sh.kept())
+
+
+class Kept(BinaryTest):
+    def test_a_line_that_is_over_stays_over(self):
+        home = self.home()
+        home.model((".", {"commands": ["ls"]}))
+        (home.fake / "slow").write_text("0.6")
+        home.zcc("begin", "--line", "1-1-1", "--cwd", str(home.work))
+        fields = {"line": "1-1-1", "cwd": home.work, "buffer": "x", "delay": 0}
+        p = subprocess.Popen([str(BIN), "suggest"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=home.env)
+        p.stdin.write("".join(f"{k}={v}\0" for k, v in fields.items()).encode())
+        p.stdin.close()
+        while not home.prompts():
+            time.sleep(0.02)
+        (home.state / "lines/1-1-1").unlink()
+        p.wait(5)
+        self.assertEqual(list((home.state / "lines").iterdir()), [])
+        # And one that was over before it started asks nothing.
+        count = len(home.prompts())
+        self.assertEqual(home.zcc("suggest", fields=fields).stdout, "")
+        self.assertEqual(len(home.prompts()), count)
+
+    def test_recording_off_for_a_directory(self):
+        home = self.home()
+        home.model((".", {"commands": ["ls"]}))
+        self.assertEqual(home.zcc("recording", "off").stdout, "recording is off in this directory\n")
+        home.suggest("a")
+        home.finish("echo unseen")
+        self.assertNotIn("unseen", home.kept())
+        self.assertEqual(home.zcc("recording", "on").stdout, "recording is on\n")
+        home.suggest("a", "1-1-2")
+        home.finish("echo seen", "1-1-2")
+        self.assertIn("echo seen", home.kept())
+
+    def test_each_kind_can_be_turned_off(self):
+        home = self.home()
+        home.config(record="history = false\nnotes = false\nlog = false")
+        home.model((".", {"commands": ["ls"]}))
+        home.suggest("a")
+        home.finish("echo unseen")
+        self.assertNotIn("unseen", home.kept())
+
+    def test_clearing(self):
+        home = self.home()
+        home.model((".", {"commands": ["ls"]}))
+        home.suggest("a")
+        home.finish("echo seen")
+        self.assertIn("echo seen", home.zcc("log").stdout)
+        self.assertEqual(home.zcc("history").stdout, "echo seen\n")
+        home.zcc("history", "clear")
+        self.assertEqual(home.zcc("history").stdout + home.zcc("log").stdout, "")
+
+    def test_only_the_user_can_read_it(self):
+        home = self.home()
+        home.model((".", {"commands": ["ls"]}))
+        home.suggest("a", "1-1-9")
+        home.suggest("a")
+        home.finish("ls")
+        home.zcc("notes", "add", "x")
+        home.zcc("permissions", "set", "other-panes", "never")
+        files = [p for p in home.state.rglob("*") if p.is_file()]
+        self.assertGreaterEqual(len(files), 5)
+        for path in files:
+            self.assertEqual(path.stat().st_mode & 0o077, 0, path)
+        self.assertEqual(home.state.stat().st_mode & 0o077, 0)
+
+    def test_the_log_says_what_happened(self):
+        home = self.home()
+        home.model((".", {"commands": ["ls -la"]}))
+        home.suggest("list")
+        home.finish("ls -la", accepted="ls -la")
+        entry = json.loads(home.zcc("log", "--json").stdout)
+        self.assertEqual((entry["ran"], entry["accepted"], entry["status"]), ("ls -la", "ls -la", 0))
+        self.assertEqual(entry["calls"][0]["model"], "fake/m")

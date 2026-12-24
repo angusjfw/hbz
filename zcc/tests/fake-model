@@ -1,0 +1,26 @@
+#!/usr/bin/python3 -IS
+"""A model that follows rules, run through a `command` provider.
+
+    $FAKE/rules     [[pattern, reply], ...]: the first pattern found in the prompt wins
+    $FAKE/prompts   every prompt it was sent
+    $FAKE/slow      if it exists, how many seconds to think for
+"""
+
+import json
+import os
+import re
+import sys
+import time
+
+FAKE = os.environ["FAKE"]
+prompt = sys.stdin.read()
+with open(f"{FAKE}/prompts", "a") as f:
+    f.write(json.dumps(prompt) + "\n")
+if os.path.exists(f"{FAKE}/slow"):
+    time.sleep(float(open(f"{FAKE}/slow").read()))
+for pattern, reply in json.load(open(f"{FAKE}/rules")):
+    if re.search(pattern, prompt, re.S):
+        print(reply)
+        break
+else:
+    print('{"say": "no rule matches"}')

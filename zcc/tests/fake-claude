@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -IS
+"""Stands in for the `claude` program: checks how it is called, and replies in its format.
+
+Writes what it saw to `claude-seen.json` in the home directory. `claude-mode` there
+picks how it behaves.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+home = os.environ["HOME"]
+mode = open(f"{home}/claude-mode").read() if os.path.exists(f"{home}/claude-mode") else ""
+args = sys.argv[1:]
+# Something it started, which has to go when it does.
+child = subprocess.Popen(["sleep", "60"])
+system = open(args[args.index("--system-prompt-file") + 1]).read()
+message = json.loads(sys.stdin.readline())
+with open(f"{home}/claude-seen.tmp", "w") as f:
+    json.dump({"args": args, "env": sorted(os.environ), "system": system, "message": message, "cwd": os.getcwd(),
+               "leads_session": os.getsid(0) == os.getpid(), "pids": [os.getpid(), child.pid]}, f)
+os.rename(f"{home}/claude-seen.tmp", f"{home}/claude-seen.json")
+
+print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
+if mode == "die":
+    child.kill()
+    sys.exit(1)
+if mode == "hang":
+    time.sleep(60)
+result = {"type": "result", "is_error": False, "result": '{"commands": ["git log"]}',
+          "usage": {"input_tokens": 10, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 5, "output_tokens": 7}}
+if mode.startswith("status "):
+    result |= {"is_error": True, "api_error_status": int(mode.split()[1]), "result": "details: " + message["message"]["content"][0]["text"]}
+print(json.dumps(result), flush=True)
+# The real one stays until its input closes.
+sys.stdin.read()
+time.sleep(60)

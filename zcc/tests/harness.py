@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CRATE = HERE.parent.parent
+CRATE = HERE.parent
 BIN = Path(os.environ.get("ZCC_BIN", CRATE / "target/debug/zcc"))
 FAKE = HERE / "fake-zcc"
 BREW = Path(os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew"))
@@ -55,12 +55,56 @@ class Home:
             "BREW": str(BREW), "SUBSTRING_SEARCH": str(SUBSTRING_SEARCH),
             "COMPDUMP": str(self.home / "compdump"), "ZCC_BIN": str(BIN),
         }
+        self.env["FAKE"] = str(self.fake)
         if fake:
-            self.env |= {"FAKE": str(self.fake), "FAKE_ZCC": str(FAKE)}
+            self.env["FAKE_ZCC"] = str(FAKE)
         self.env |= env or {}
 
     def close(self):
         self._tmp.cleanup()
+
+    # --- the real zcc, with a model that follows rules
+
+    def config(self, text="", model="fake/m", context='directories = "allow"', record=""):
+        """Writes the config: every job uses `model`, and `fake` is fake-model."""
+        path = self.home / ".config/zcc/config.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f'delay_ms = 80\n{text}\n'
+            f'[models]\nsuggest = "{model}"\nlookup = "{model}"\nnotes = "{model}"\n'
+            f'[providers.fake]\nkind = "command"\nargv = ["{HERE / "fake-model"}"]\n'
+            f'[context]\n{context}\n[record]\n{record}\n')
+
+    def model(self, *rules):
+        """Pairs of a pattern to find in the prompt and the reply; first match wins."""
+        (self.fake / "rules").write_text(json.dumps(
+            [[pattern, reply if isinstance(reply, str) else json.dumps(reply)] for pattern, reply in rules]))
+
+    def prompts(self):
+        path = self.fake / "prompts"
+        return [json.loads(p) for p in path.read_text().splitlines()] if path.exists() else []
+
+    def zcc(self, *args, fields=None, cwd=None, env=None):
+        data = "".join(f"{k}={v}\0" for k, vs in (fields or {}).items() for v in (vs if isinstance(vs, list) else [vs]))
+        return subprocess.run([str(BIN), *args], input=data, cwd=cwd or self.work, env=self.env | (env or {}),
+                              capture_output=True, text=True, timeout=30)
+
+    def suggest(self, buffer, line="1-1-1", **fields):
+        """One request without a shell. Starts the line if it hasn't been."""
+        if not (self.state / "lines" / line).exists():
+            begun = self.zcc("begin", "--line", line, "--cwd", str(self.work))
+            assert begun.returncode == 0, begun.stderr
+        out = self.zcc("suggest", fields={"line": line, "cwd": self.work, "buffer": buffer, "delay": 0,
+                                          "histfile": self.home / ".zsh_history", **fields})
+        return out.stdout.split("\0")[:-1]
+
+    def finish(self, command, line="1-1-1", status=0, accepted="", session="s"):
+        self.zcc("finish", fields={"line": line, "session": session, "cwd": self.work, "status": status,
+                                   "command": command, "accepted": accepted})
+
+    def kept(self):
+        """Everything in the state directory, as text."""
+        return "\n".join(p.read_text() for p in sorted(self.state.rglob("*")) if p.is_file())
 
 
 class Shell(Home):
@@ -156,7 +200,22 @@ class Shell(Home):
 
 @unittest.skipIf(MISSING, f"not installed: {', '.join(MISSING)}")
 class ShellTest(unittest.TestCase):
+    maxDiff = None
+
     def shell(self, **options):
         sh = Shell(**options)
         self.addCleanup(sh.close)
         return sh
+
+
+@unittest.skipIf(not BIN.exists(), "run cargo build first")
+class BinaryTest(unittest.TestCase):
+    """zcc run directly, with no shell."""
+
+    maxDiff = None
+
+    def home(self, context='directories = "allow"', **options):
+        home = Home(fake=False, **options)
+        self.addCleanup(home.close)
+        home.config(context=context)
+        return home
