@@ -29,17 +29,17 @@ KEYS = {"tab": "Tab", "up": "Up", "down": "Down", "enter": "Enter", "esc": "Esca
         "ctrl-c": "C-c", "backspace": "BSpace"}
 
 
-class Shell:
-    """One zsh in one tmux window. Typing goes through real key presses."""
+class Home:
+    """A temporary home directory, and the environment for a shell in it."""
 
-    def __init__(self, env=None, history=(), files=None, width=100, fake=True):
+    def __init__(self, env=None, history=(), files=None, fake=True, work="work"):
         self._tmp = tempfile.TemporaryDirectory(prefix="zcc-test-", ignore_cleanup_errors=True)
         self.home = Path(self._tmp.name).resolve()
-        self.work = self.home / "work"
+        self.work = self.home / work
         self.fake = self.home / "fake"
         self.state = self.home / ".local/state/zcc"
         for d in (self.work, self.fake, self.home / "tmp"):
-            d.mkdir()
+            d.mkdir(parents=True)
         shutil.copy(HERE / "rc.zsh", self.home / ".zshrc")
         (self.home / ".zsh_history").write_text(
             "".join(f": {1700000000 + i}:0;{line}\n" for i, line in enumerate(history)))
@@ -48,7 +48,6 @@ class Shell:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
 
-        self.socket = f"zcc-test-{uuid.uuid4().hex[:8]}"
         self.env = {
             "HOME": str(self.home), "ZDOTDIR": str(self.home), "TMPDIR": str(self.home / "tmp"),
             "PATH": f"{BREW}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TERM": "xterm-256color", "EDITOR": "vi",
@@ -60,6 +59,16 @@ class Shell:
             self.env |= {"FAKE": str(self.fake), "FAKE_ZCC": str(FAKE)}
         self.env |= env or {}
 
+    def close(self):
+        self._tmp.cleanup()
+
+
+class Shell(Home):
+    """One zsh in one tmux window. Typing goes through real key presses."""
+
+    def __init__(self, width=100, **options):
+        super().__init__(**options)
+        self.socket = f"zcc-test-{uuid.uuid4().hex[:8]}"
         self.tmux("-f", "/dev/null", "new-session", "-d", "-x", str(width), "-y", "40", "-c", str(self.work), "zsh")
         self.wait(lambda: PROMPT in self.screen(), "a prompt", 20)
         self.settle()
@@ -69,7 +78,7 @@ class Shell:
 
     def close(self):
         self.tmux("kill-server")
-        self._tmp.cleanup()
+        super().close()
 
     # --- input
 
