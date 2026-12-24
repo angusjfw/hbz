@@ -1,0 +1,71 @@
+# Work out the project: it uses the real command.
+
+[[case]]
+name = "run-npm"
+type = "run this app"
+files = { "package.json" = '{"name": "shop", "scripts": {"start:local": "vite --port 3000", "test": "vitest"}}', "src/main.ts" = "x\n", "README.md" = "# Shop\n" }
+reference = "npm run start:local"
+match = '^((npm|pnpm|yarn|bun) (i|install) && )?(npm|pnpm|yarn|bun)( run)? start:local$'
+
+[[case]]
+name = "run-make"
+type = "run this app"
+files = { "Makefile" = "build:\n\tgo build ./...\n\nserve: build\n\t./bin/site --listen :8080\n", "main.go" = "package main\n\nfunc main() {}\n", "go.mod" = "module site\n" }
+tools = ["go"]
+reference = "make serve"
+match = '^make serve$'
+
+[[case]]
+name = "run-from-readme"
+type = "start the app"
+files = { "README.md" = "# Tides\n\nShows tide times.\n\n## Running\n\nUse `python3 -m tides.web --reload`. It listens on port 8000.\n", "tides/web.py" = "import sys\n", "tides/__init__.py" = "" }
+reference = "python3 -m tides.web --reload"
+match = '^python3? -m tides\.web( --reload)?$'
+
+[[case]]
+name = "run-compose"
+held_out = true
+type = "start everything up in the background"
+files = { "compose.yaml" = "services:\n  web:\n    build: .\n  db:\n    image: postgres:17\n", "Dockerfile" = "FROM alpine\n" }
+tools = ["docker"]
+reference = "docker compose up -d"
+match = '^docker[ -]compose up\b.*(-d|--detach)'
+
+[[case]]
+name = "run-tests"
+type = "run the tests"
+files = { "justfile" = "default:\n    just --list\n\ncheck:\n    cargo clippy\n\nspec:\n    cargo nextest run --all-features\n", "Cargo.toml" = "[package]\nname = \"x\"\n", "tests/a.rs" = "#[test]\nfn a() {}\n" }
+tools = ["just"]
+reference = "just spec"
+match = '^(just spec|cargo nextest run( --all-features)?)$'
+
+[[case]]
+name = "one-test-file"
+type = "run just the basket tests"
+files = { "pyproject.toml" = "[project]\nname = \"shop\"\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n", "tests/test_basket.py" = "def test_a(): pass\n", "tests/test_users.py" = "def test_b(): pass\n" }
+reference = "pytest tests/test_basket.py"
+match = '(^|\s)pytest\b.*(tests/test_basket\.py|-k .?basket)'
+
+[[case]]
+name = "app-in-a-subfolder"
+held_out = true
+type = "start the web app"
+files = { "README.md" = "# Monorepo\n\n- apps/web: the site\n- apps/api: the API\n", "apps/web/package.json" = '{"name": "web", "scripts": {"develop": "next dev"}}', "apps/api/package.json" = '{"name": "api", "scripts": {"serve": "node index.js"}}' }
+reference = "npm --prefix apps/web run develop"
+match = '(apps/web.*run develop|develop.*apps/web)'
+
+[[case]]
+name = "migrations"
+held_out = true
+type = "run the database migrations"
+files = { "package.json" = '{"scripts": {"dev": "node server.js", "db:up": "knex migrate:latest --env local", "db:down": "knex migrate:rollback"}}', "migrations/001_users.js" = "x\n" }
+reference = "npm run db:up"
+match = '^((npm|pnpm|yarn)( run)? db:up|npx knex migrate:latest( --env local)?)$'
+
+[[case]]
+name = "run-with-a-setting"
+type = "run the api against the test database"
+files = { "README.md" = "# API\n\nStart it with `make api`. It reads `DATABASE_URL`; see docs/databases.md for the ones we use.\n", "docs/databases.md" = "# Databases\n\n- development: postgres://localhost:5432/shop_dev\n- test: postgres://localhost:5432/shop_test\n", "Makefile" = "api:\n\tgo run ./cmd/api\n", "cmd/api/main.go" = "package main\n" }
+tools = ["go"]
+reference = "DATABASE_URL=postgres://localhost:5432/shop_test make api"
+match = 'DATABASE_URL=\S*/shop_test\S* (make api|go run \./cmd/api)'

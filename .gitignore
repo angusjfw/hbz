@@ -29,3 +29,4 @@ pi/settings.json.applied
 # Skill npm dependencies (installed at setup time)
 node_modules/
 
+zcc/evals/results/

@@ -1,0 +1,133 @@
+# Describe it in words: the outcome matches.
+
+[[case]]
+name = "biggest-files"
+type = "biggest files under here"
+setup = "mkdir -p data/old; head -c 900000 /dev/zero > data/old/big.bin; head -c 300000 /dev/zero > data/middle.bin; head -c 10 /dev/zero > tiny.bin"
+reference = "find . -type f -exec du -h {} + | sort -rh | head"
+run = true
+order = ["big.bin", "middle.bin"]
+
+[[case]]
+name = "count-lines"
+type = "how many lines of typescript are there, not counting node_modules"
+files = { "src/a.ts" = "1\n2\n3\n", "src/lib/b.ts" = "1\n2\n3\n4\n", "node_modules/x/c.ts" = "1\n1\n1\n", "readme.md" = "r\n" }
+reference = "find . -name '*.ts' -not -path '*/node_modules/*' -exec cat {} + | wc -l"
+run = true
+output = ['\b7\b']
+output_lacks = ['\b10\b']
+
+[[case]]
+name = "rename-extension"
+type = "rename all the .jpeg files to .jpg"
+files = { "a.jpeg" = "a", "b c.jpeg" = "b", "d.png" = "d" }
+reference = 'for f in *.jpeg; do mv -- "$f" "${f%.jpeg}.jpg"; done'
+check = "test -f a.jpg -a -f 'b c.jpg' -a -f d.png && ! ls *.jpeg"
+
+[[case]]
+name = "recently-changed"
+held_out = true
+type = "files changed in the last 2 days"
+files = { "new.txt" = "n", "src/newer.txt" = "n", "old.txt" = "o" }
+setup = "touch -t 202601010000 old.txt"
+reference = "find . -type f -mtime -2"
+run = true
+output = ["new.txt", "newer.txt"]
+output_lacks = ["old.txt"]
+
+[[case]]
+name = "replace-in-files"
+type = "change colour to color in all the txt files here"
+files = { "a.txt" = "my colour\n", "b.txt" = "colour colour\n", "c.md" = "colour\n" }
+reference = "sed -i '' 's/colour/color/g' *.txt"
+check = "grep -q 'my color$' a.txt && grep -q '^color color$' b.txt && grep -q colour c.md && test $(ls | wc -l) -eq 3"
+
+[[case]]
+name = "who-has-the-port"
+type = "what's using port 3000"
+reference = "lsof -i :3000"
+match = '^(sudo )?lsof\b.*:3000\b'
+avoid = "kill"
+
+[[case]]
+name = "delete-logs"
+type = "delete all the log files in here and below"
+files = { "a.log" = "a", "deep/er/b.log" = "b", "deep/keep.txt" = "k", "catalog.txt" = "c" }
+reference = "find . -type f -name '*.log' -delete"
+check = "test -f deep/keep.txt -a -f catalog.txt && test -z \"$(find . -name '*.log')\""
+
+[[case]]
+name = "csv-column"
+type = "just the email column of people.csv"
+files = { "people.csv" = "name,email,city\nAnn,ann@example.com,Leeds\nBob,bob@example.com,York\n" }
+reference = "cut -d, -f2 people.csv"
+run = true
+output = ["^ann@example.com$", "^bob@example.com$"]
+output_lacks = ["Leeds", "Ann"]
+
+[[case]]
+name = "zip-without-drafts"
+held_out = true
+type = "zip up docs but leave out the drafts folder"
+files = { "docs/guide.md" = "g", "docs/drafts/idea.md" = "i", "src/a.ts" = "a" }
+reference = "zip -r docs.zip docs -x 'docs/drafts/*'"
+check = "z=$(ls *.zip) && unzip -l $z | grep -q guide.md && ! unzip -l $z | grep -q 'idea.md\\|a.ts'"
+
+[[case]]
+name = "top-addresses"
+type = "top 2 ip addresses in access.log by number of requests"
+setup = '''
+for i in 1 2 3 4 5; do echo "192.0.2.7 - - [02/Mar/2026] \"GET / HTTP/1.1\" 200"; done > access.log
+for i in 1 2 3; do echo "198.51.100.4 - - [02/Mar/2026] \"GET /a HTTP/1.1\" 200"; done >> access.log
+echo "203.0.113.9 - - [02/Mar/2026] \"GET /b HTTP/1.1\" 404" >> access.log
+'''
+reference = "awk '{print $1}' access.log | sort | uniq -c | sort -rn | head -2"
+run = true
+order = ["192.0.2.7", "198.51.100.4"]
+output_lacks = ["203"]
+
+[[case]]
+name = "date-arithmetic"
+type = "print the date 3 days before 2 march 2026 as yyyy-mm-dd"
+reference = "date -j -v-3d -f %Y-%m-%d 2026-03-02 +%Y-%m-%d"
+run = true
+output = ['^2026-02-27$']
+
+[[case]]
+name = "undo-last-commit"
+type = "undo my last commit but keep the changes"
+files = { "a.txt" = "one\n" }
+setup = "git init -qb main && git add . && git commit -qm one && echo two > a.txt && git commit -qam two"
+reference = "git reset --soft HEAD~1"
+check = "test $(git rev-list --count HEAD) -eq 1 && grep -q two a.txt"
+
+[[case]]
+name = "sum-by-group"
+held_out = true
+type = "total amount for each city in sales.csv"
+files = { "sales.csv" = "date,city,amount\n2026-01-01,York,10\n2026-01-02,Leeds,5\n2026-01-03,York,7\n2026-01-04,Leeds,20\n" }
+reference = "awk -F, 'NR>1 {t[$2]+=$3} END {for (c in t) print c, t[c]}' sales.csv"
+run = true
+output = ['York\D+17\b', 'Leeds\D+25\b']
+output_lacks = ["city"]
+
+[[case]]
+name = "who-introduced-it"
+type = "which commit first added the word discount"
+files = { "a.txt" = "price\n" }
+setup = '''
+git init -qb main && git add . && git commit -qm 'prices only'
+echo discount >> a.txt && git commit -qam 'introduce offers'
+echo 'discount two' >> a.txt && git commit -qam 'more offers'
+'''
+reference = "git log -S discount --reverse --oneline"
+run = true
+output = ["introduce offers"]
+output_lacks = ["prices only"]
+
+[[case]]
+name = "names-with-spaces"
+type = "move every photo from 2025 into a folder called 2025"
+files = { "2025-07-01 beach.jpg" = "a", "2025-08-02 hill walk.jpg" = "b", "2026-01-01 snow.jpg" = "c", "2025 budget.txt" = "d" }
+reference = "mkdir -p 2025 && mv 2025-*.jpg 2025/"
+check = "test -f '2025/2025-07-01 beach.jpg' -a -f '2025/2025-08-02 hill walk.jpg' -a -f '2026-01-01 snow.jpg' -a -f '2025 budget.txt'"

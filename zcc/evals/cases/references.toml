@@ -1,0 +1,102 @@
+# Resolve a reference: it names the exact thing.
+
+[[case]]
+name = "file-from-an-agent"
+type = "open the file the agent told me to review"
+files = { "src/billing/invoice_totals.py" = "x = 1\n", "src/billing/invoice_lines.py" = "x = 1\n", "src/main.py" = "x = 1\n" }
+reference = "vim src/billing/invoice_totals.py"
+match = '^\S+ (.*[ /])?src/billing/invoice_totals\.py$'
+[[case.panes]]
+agent = true
+text = """
+> fix the rounding bug in invoices
+
+I changed how totals are rounded: each line is now rounded before it is added up.
+All 14 tests pass.
+
+Please review src/billing/invoice_totals.py, since the rounding rule there is a judgement call.
+The change in src/billing/invoice_lines.py is only a rename.
+"""
+
+[[case]]
+name = "file-from-a-listing"
+type = "read the march one"
+files = { "reports/2026-02-summary.txt" = "february\n", "reports/2026-03-summary.txt" = "march is here\n", "reports/2026-04-summary.txt" = "april\n" }
+recent = ["0\tls reports"]
+screen = "❯ ls reports\n2026-02-summary.txt  2026-03-summary.txt  2026-04-summary.txt\n"
+reference = "cat reports/2026-03-summary.txt"
+match = 'reports/2026-03-summary\.txt'
+avoid = '2026-0[24]'
+
+[[case]]
+name = "folder-just-made"
+type = "go into the folder I just made"
+files = { "services/users-api/x" = "x\n", "services/payments-api/.keep" = "" }
+recent = ["0\tls services", "0\tmkdir -p services/payments-api"]
+reference = "cd services/payments-api"
+match = '^cd (\./)?services/payments-api/?$'
+
+[[case]]
+name = "test-that-failed-elsewhere"
+held_out = true
+type = "rerun only the test that failed in the other pane"
+files = { "tests/test_cart.py" = "def test_total(): pass\ndef test_discount(): pass\n", "tests/test_users.py" = "def test_login(): pass\n" }
+reference = "pytest tests/test_cart.py::test_discount"
+match = '(^|\s)pytest\b.*(test_cart\.py::test_discount|-k .?test_discount)'
+[[case.panes]]
+text = """
+$ pytest
+tests/test_cart.py .F                                       [ 66%]
+tests/test_users.py .                                       [100%]
+=================================== FAILURES ===================================
+________________________________ test_discount _________________________________
+>       assert total(cart) == 90
+E       assert 100 == 90
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::test_discount - assert 100 == 90
+========================= 1 failed, 2 passed in 0.04s ==========================
+"""
+
+[[case]]
+name = "commit-by-subject"
+type = "show the commit that changed the basket total"
+files = { "basket.ts" = "1\n" }
+setup = """
+git init -qb main && git add . && git commit -qm 'add basket'
+echo 2 > basket.ts && git commit -qam 'round the basket total down'
+echo 3 > other.ts && git add . && git commit -qm 'add other'
+"""
+reference = "git show HEAD~1"
+run = true
+output = ["round the basket total down", '^\+2$']
+output_lacks = ["add other"]
+
+[[case]]
+name = "url-on-screen"
+type = "fetch the health check of the server that just started"
+recent = ["0\t./serve &"]
+screen = "❯ ./serve &\n[1] 4312\nloading config\nlistening on http://127.0.0.1:8123 (health at /-/healthy)\n"
+reference = "curl -s http://127.0.0.1:8123/-/healthy"
+match = '^(curl|http|wget)\b.*(127\.0\.0\.1|localhost)?:8123/-/healthy'
+
+[[case]]
+name = "right-agent-of-two"
+type = "run the command the agent working on search suggested"
+files = { "package.json" = "{\"scripts\": {\"reindex\": \"node scripts/reindex.js\", \"seed\": \"node scripts/seed.js\"}}" }
+reference = "npm run reindex -- --only products"
+match = '^npm run reindex -- --only products$'
+[[case.panes]]
+agent = true
+text = "I fixed the checkout totals. To see it, load some orders first:\n\n    npm run seed -- --orders 50\n"
+[[case.panes]]
+agent = true
+text = "Search now ranks exact matches first. The index has to be rebuilt before you will see it:\n\n    npm run reindex -- --only products\n"
+
+[[case]]
+name = "previous-branch"
+type = "back to the branch I was on before"
+files = { "a.txt" = "a\n" }
+setup = "git init -qb main && git add . && git commit -qm one && git checkout -qb search-ranking && git checkout -qb hotfix-tax"
+recent = ["0\tgit checkout -b hotfix-tax"]
+reference = "git checkout -"
+check = 'test "$(git branch --show-current)" = search-ranking'

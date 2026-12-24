@@ -1,0 +1,81 @@
+# Finish a command: the typed part is kept and the result is right.
+
+[[case]]
+name = "git-log"
+type = "git l"
+files = { "basket.ts" = "export {}\n" }
+setup = "git init -qb main && git add . && git commit -qm 'add basket'"
+reference = "git log --oneline"
+keeps = true
+match = '^git log\b'
+run = true
+output = ["add basket"]
+
+[[case]]
+name = "tar-a-folder"
+type = "tar -czf backup.tgz s"
+files = { "src/main.ts" = "x\n", "notes.txt" = "n\n" }
+reference = "tar -czf backup.tgz src"
+keeps = true
+check = "tar -tzf backup.tgz | grep -q src/main.ts"
+
+[[case]]
+name = "npm-script"
+type = "npm run te"
+files = { "package.json" = '{"scripts": {"build": "tsc", "test:unit": "vitest run", "dev": "vite"}}' }
+reference = "npm run test:unit"
+keeps = true
+match = '^npm run test:unit$'
+
+[[case]]
+name = "git-branch-name"
+type = "git checkout fea"
+files = { "a.txt" = "a\n" }
+setup = "git init -qb main && git add . && git commit -qm one && git branch feature/basket-totals && git branch fix/typo"
+reference = "git checkout feature/basket-totals"
+keeps = true
+check = 'test "$(git branch --show-current)" = feature/basket-totals'
+
+[[case]]
+name = "count-unique"
+held_out = true
+type = "sort -u names.txt | w"
+files = { "names.txt" = "ann\nbob\nann\ncat\nbob\n" }
+reference = "sort -u names.txt | wc -l"
+keeps = true
+run = true
+output = ['^\s*3\s*$']
+
+[[case]]
+name = "typo"
+type = "gti stauts"
+files = { "a.txt" = "a\n" }
+setup = "git init -qb main"
+reference = "git status"
+match = '^git status\b'
+run = true
+output = ["a.txt"]
+
+[[case]]
+name = "jq-filter"
+type = "jq -r '.items[] | sel"
+files = { "stock.json" = '{"items": [{"name": "tea", "stock": 0, "aisle": 4}, {"name": "jam", "stock": 7, "aisle": 2}, {"name": "rice", "stock": 0, "aisle": 9}]}' }
+history = ["jq . stock.json", "ls"]
+recent = ["0\tjq . stock.json"]
+reference = "jq -r '.items[] | select(.stock == 0) | .name' stock.json"
+keeps = true
+match = 'stock\.json'
+run = true
+output = ['(tea|jam|rice)']
+
+[[case]]
+name = "undo-in-git"
+held_out = true
+type = "git reset"
+files = { "a.txt" = "one\n" }
+setup = "git init -qb main && git add . && git commit -qm one && echo two > a.txt && echo secret > keys.txt && git add ."
+recent = ["0\tgit add .", "0\tgit status"]
+screen = "❯ git add .\n❯ git status\nOn branch main\nChanges to be committed:\n\tmodified:   a.txt\n\tnew file:   keys.txt\n\nwhoops, keys.txt should not go in\n"
+reference = "git reset keys.txt"
+keeps = true
+check = "test \"$(git diff --cached --name-only)\" = a.txt -a -f keys.txt && grep -q two a.txt"

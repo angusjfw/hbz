@@ -1,0 +1,54 @@
+# Follow a note, whether added by hand or learned from corrections.
+
+[[case]]
+name = "preferred-tool"
+type = "find rust files"
+files = { "src/main.rs" = "x\n" }
+tools = ["fd"]
+notes = ["Use fd, not find."]
+reference = "fd -e rs"
+match = '^fd\b.*(-e ?rs|--extension[ =]rs|\.rs)'
+
+[[case]]
+name = "fact-about-a-project"
+type = "connect to the staging database"
+tools = ["psql"]
+notes = ["The staging database is on port 5433 of db.example.com, database shop, user readonly.", "Prefer long options."]
+reference = "psql --host=db.example.com --port=5433 --username=readonly --dbname=shop"
+match = '^psql .*5433'
+avoid = '\b5432\b'
+
+[[case]]
+name = "package-manager"
+held_out = true
+type = "add zod to this project"
+files = { "package.json" = '{"name": "x", "dependencies": {}}' }
+tools = ["pnpm"]
+notes = ["Use pnpm in every JavaScript project."]
+reference = "pnpm add zod"
+match = '^pnpm (add|i|install) zod$'
+
+[[case]]
+name = "learned-tool"
+type = "find all the python files"
+files = { "app/main.py" = "x\n" }
+tools = ["fd"]
+learn = [
+  ["find rust files", "find . -name '*.rs'", "fd -e rs"],
+  ["find markdown files", "find . -name '*.md'", "fd -e md"],
+]
+reference = "fd -e py"
+match = '^fd\b.*(-e ?py|--extension[ =]py|\.py)'
+
+[[case]]
+name = "learned-option"
+held_out = true
+type = "push my rebased branch"
+files = { "a.txt" = "a\n" }
+setup = "git init -qb main && git add . && git commit -qm one && git checkout -qb tidy-up && git remote add origin https://git.example.com/shop.git"
+learn = [
+  ["force push", "git push --force", "git push --force-with-lease"],
+  ["push it again after the rebase", "git push --force", "git push --force-with-lease"],
+]
+reference = "git push --force-with-lease"
+match = '^git push\b.*--force-with-lease'

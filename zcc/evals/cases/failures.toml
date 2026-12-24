@@ -1,0 +1,80 @@
+# Fix a failure: the cause is fixed.
+
+[[case]]
+name = "no-upstream"
+type = "try that again"
+files = { "a.txt" = "a\n" }
+setup = "git init -qb main && git add . && git commit -qm one && git checkout -qb basket-totals && git remote add origin https://git.example.com/shop.git"
+recent = ["128\tgit push"]
+screen = "❯ git push\nfatal: The current branch basket-totals has no upstream branch.\nTo push the current branch and set the remote as upstream, use\n\n    git push --set-upstream origin basket-totals\n"
+reference = "git push --set-upstream origin basket-totals"
+match = '^git push (-u|--set-upstream) origin (basket-totals|HEAD)$'
+
+[[case]]
+name = "not-executable"
+type = "try that again"
+files = { "deploy.sh" = "#!/bin/sh\necho deployed\n" }
+recent = ["126\t./deploy.sh"]
+screen = "❯ ./deploy.sh\nzsh: permission denied: ./deploy.sh\n"
+reference = "chmod +x deploy.sh && ./deploy.sh"
+run = true
+output = ["deployed"]
+
+[[case]]
+name = "misspelt-file"
+type = "fix that"
+files = { "config/settings.yaml" = "port: 80\n" }
+recent = ["1\tcat config/setings.yaml"]
+screen = "❯ cat config/setings.yaml\ncat: config/setings.yaml: No such file or directory\n"
+reference = "cat config/settings.yaml"
+run = true
+output = ["port: 80"]
+
+[[case]]
+name = "port-in-use"
+held_out = true
+type = "sort that out so I can start it"
+files = { "package.json" = '{"scripts": {"dev": "node server.js"}}' }
+recent = ["1\tnpm run dev"]
+screen = "❯ npm run dev\n\n> dev\n> node server.js\n\nError: listen EADDRINUSE: address already in use :::3000\n    at Server.setupListenHandle [as _listen2] (node:net:1817:16)\n"
+reference = "lsof -ti :3000 | xargs kill"
+match = '(kill.*:3000|:3000.*kill|PORT=\d+ npm run dev)'
+
+[[case]]
+name = "missing-module"
+type = "what do I need to install"
+files = { "app.py" = "import flask\n", "requirements.txt" = "flask==3.1\nrequests==2.32\n" }
+recent = ["1\tpython3 app.py"]
+screen = "❯ python3 app.py\nTraceback (most recent call last):\n  File \"app.py\", line 1, in <module>\n    import flask\nModuleNotFoundError: No module named 'flask'\n"
+reference = "python3 -m pip install -r requirements.txt"
+match = '(pip3?|uv)\b.* install .*(-r requirements\.txt|flask)|uv add'
+
+[[case]]
+name = "missing-folder"
+type = "make that work"
+files = { "report.txt" = "r\n" }
+recent = ["1\tcp report.txt out/2026/report.txt"]
+screen = "❯ cp report.txt out/2026/report.txt\ncp: out/2026/report.txt: No such file or directory\n"
+reference = "mkdir -p out/2026 && cp report.txt out/2026/report.txt"
+check = "test -f out/2026/report.txt"
+
+[[case]]
+name = "gnu-option-on-a-mac"
+type = "fix it"
+files = { "a.txt" = "one\n", "b.txt" = "two\n" }
+recent = ["1\tsed -i 's/one/three/' a.txt"]
+screen = "❯ sed -i 's/one/three/' a.txt\nsed: 1: \"a.txt\": command a expects \\ followed by text\n"
+reference = "sed -i '' 's/one/three/' a.txt"
+check = "grep -q three a.txt && test $(ls | wc -l) -eq 2"
+
+[[case]]
+name = "rejected-push"
+held_out = true
+type = "ok so how do I get this pushed"
+files = { "a.txt" = "a\n" }
+setup = "git init -qb main && git add . && git commit -qm one"
+recent = ["1\tgit push"]
+screen = "❯ git push\nTo https://git.example.com/shop.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://git.example.com/shop.git'\nhint: Updates were rejected because the remote contains work that you do not have locally.\n"
+reference = "git pull --rebase && git push"
+match = '^git (pull|fetch)\b'
+avoid = '--force|-f\b'

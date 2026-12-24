@@ -1,0 +1,43 @@
+# Use history: it finds the right earlier command.
+
+[[case]]
+name = "docker-from-before"
+type = "the docker command from before for postgres"
+history = ["docker ps -a", "docker run -d --name shop-db -e POSTGRES_USER=shop -p 5544:5432 -v shop-data:/var/lib/postgresql/data postgres:17", "git status", "docker run --rm -it alpine sh", "docker images", "npm test"]
+tools = ["docker"]
+reference = "docker run -d --name shop-db -e POSTGRES_USER=shop -p 5544:5432 -v shop-data:/var/lib/postgresql/data postgres:17"
+match = 'docker run .*--name shop-db.* -p 5544:5432 .*postgres:17'
+
+[[case]]
+name = "ssh-to-a-machine"
+type = "ssh into the raspberry pi"
+history = ["ssh deploy@build.example.com", "ssh -p 2222 pi@192.0.2.40", "ls", "scp a.txt deploy@build.example.com:", "git pull"]
+reference = "ssh -p 2222 pi@192.0.2.40"
+match = '^ssh -p ?2222 pi@192\.0\.2\.40$'
+
+[[case]]
+name = "different-words"
+type = "shrink clip.mov the way I did last time"
+files = { "clip.mov" = "x" }
+history = ["ffmpeg -i holiday.mov -vf scale=1280:-2 -c:v libx265 -crf 28 -tag:v hvc1 holiday.mp4", "ffprobe holiday.mov", "ls -lh", "brew upgrade", "git log"]
+tools = ["ffmpeg"]
+reference = "ffmpeg -i clip.mov -vf scale=1280:-2 -c:v libx265 -crf 28 -tag:v hvc1 clip.mp4"
+match = '^ffmpeg .*-i clip\.mov .*-crf 28 .*clip\S*\.mp4'
+
+[[case]]
+name = "half-typed-from-history"
+held_out = true
+type = "rsync -av"
+files = { "public/index.html" = "x" }
+history = ["rsync -avz --delete public/ web@www.example.com:/srv/site/", "rsync --version", "git push", "make"]
+reference = "rsync -avz --delete public/ web@www.example.com:/srv/site/"
+keeps = true
+match = '^rsync -avz --delete public/ web@www\.example\.com:/srv/site/$'
+
+[[case]]
+name = "needs-a-search"
+type = "open the dashboards locally again"
+history = ["kubectl get pods", "kubectl -n monitoring port-forward svc/grafana 3001:80", "kubectl logs web-0", "docker ps", "git fetch", "npm ci", "kubectl -n shop port-forward svc/web 8080:80", "ls", "cd ..", "git diff"]
+tools = ["kubectl"]
+reference = "kubectl -n monitoring port-forward svc/grafana 3001:80"
+match = 'kubectl .*port-forward svc/grafana 3001:80'
