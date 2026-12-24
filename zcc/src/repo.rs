@@ -9,11 +9,14 @@ use std::{
 /// same answer. `dir` itself outside git.
 ///
 /// An answer about one place counts for another here, and `.git` can say anything,
-/// so the main copy has to agree.
+/// so the main copy has to agree that `dir` is a worktree of it.
 pub fn root(dir: &Path) -> PathBuf {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let Some(top) = top(&dir) else { return dir };
-    main_copy(&top).unwrap_or(top)
+    match main_copy(&top) {
+        Some((main, true)) => main,
+        _ => top,
+    }
 }
 
 /// The top of the working copy `dir` is in, which for a worktree isn't `root`.
@@ -26,23 +29,26 @@ pub fn top(dir: &Path) -> Option<PathBuf> {
     (holder == top).then_some(top)
 }
 
-fn main_copy(top: &Path) -> Option<PathBuf> {
+/// The main copy that `top` says it belongs to, and whether that agrees.
+fn main_copy(top: &Path) -> Option<(PathBuf, bool)> {
     let (shared, own) = git_dirs(top)?;
-    let main = if shared.ends_with(".git") {
-        shared.parent()?.to_path_buf()
+    let (main, right) = if shared.ends_with(".git") {
+        (shared.parent()?.to_path_buf(), true)
     } else {
         // A submodule's says where its main copy is. A bare repository has none.
         let settings = shared.join("config");
         let main = git(&shared, &["config", "--file", &settings.to_string_lossy(), "core.worktree"])?;
         let main = shared.join(main.trim_end()).canonicalize().ok()?;
-        (is_linked(&main) && git_dirs(&main)?.0 == shared).then_some(main)?
+        let right = is_linked(&main) && git_dirs(&main).is_some_and(|dirs| dirs.0 == shared);
+        (main, right)
     };
     let listed = || {
         let link = std::fs::read_to_string(own.join("gitdir")).ok()?;
         let link = own.join(link.trim_end()).parent()?.canonicalize().ok()?;
         (own.starts_with(shared.join("worktrees")) && link == top).then_some(())
     };
-    (main == top || listed().is_some()).then_some(main)
+    let agrees = right && (main == top || listed().is_some());
+    Some((main, agrees))
 }
 
 /// The git directory a repository's worktrees share, and this one's own.
@@ -59,18 +65,20 @@ pub fn is_linked(dir: &Path) -> bool {
 
 /// `path`, and the same place in the main copy if it is in a worktree. A
 /// repository can be inside another, such as a submodule in a worktree, so each
-/// one around it counts. An answer about any of them is about `path`.
-pub fn places(path: &Path) -> Vec<PathBuf> {
-    let mut places = vec![path.to_path_buf()];
+/// one around it counts. An answer about any of them is about `path`, but if the
+/// main copy doesn't agree (`false`), only a "never" is.
+pub fn places(path: &Path) -> Vec<(PathBuf, bool)> {
+    let mut places = vec![(path.to_path_buf(), true)];
     let mut next = 0;
     // The limit is for links that lead back to themselves.
     while next < places.len() && places.len() < 20 {
-        let from = places[next].clone();
+        let (from, sure) = places[next].clone();
         for top in from.ancestors().filter(|dir| is_linked(dir)) {
             let rest = from.strip_prefix(top).unwrap_or(Path::new(""));
-            let place = root(top).join(rest).components().collect();
-            if !places.contains(&place) {
-                places.push(place);
+            let Some((main, agrees)) = main_copy(top) else { continue };
+            let place: PathBuf = main.join(rest).components().collect();
+            if !places.iter().any(|(known, _)| *known == place) {
+                places.push((place, sure && agrees));
             }
         }
         next += 1;

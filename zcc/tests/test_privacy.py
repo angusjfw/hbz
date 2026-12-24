@@ -251,6 +251,19 @@ class Directories(BinaryTest):
                 (at / ".git").write_text(f"gitdir: {home.work / claim}")
                 self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=at)[:2], ["ask", f"dir:{at}"])
 
+    def test_a_worktree_moved_by_hand_still_follows_a_never(self):
+        for closed in ("private", "sub"):
+            with self.subTest(closed=closed):
+                home, tree = self.with_submodule()
+                (tree / "private").mkdir()
+                home.zcc("permissions", "set", f"dir:{closed}", "never")
+                moved = tree.rename(home.home / "moved")
+                (moved / "private/HIDDEN").write_text("")
+                self.kept_out(home, moved, moved / closed)
+                home.model(("you looked up", {"commands": ["x"]}), (".", {"need": [{"find": "*"}]}))
+                self.assertEqual(home.suggest("a", "1-1-2", cwd=moved), ["ok", "x"])
+                self.assertEqual("HIDDEN" in home.prompts()[-1], closed != "private")
+
     def test_nor_can_one_with_its_own_git_directory(self):
         home, _ = self.with_submodule()
         home.zcc("permissions", "set", "dir:.", "always")
@@ -265,7 +278,10 @@ class Directories(BinaryTest):
         home = self.home("", files={"repo/open/x": "", "repo/other/x": ""})
         repo = home.work / "repo"
         self.git(home, repo, "init", "-q")
-        self.git(home, repo, "add", ".")
+        for folder in ("other", "open"):
+            self.git(home, repo, "add", folder)
+            self.git(home, repo, "commit", "-qm", f"in {'HIDDEN' if folder == 'other' else 'ALLOWED'}")
+        self.git(home, repo, "branch", "HIDDEN-branch")
         for name in ("OUTSIDE", "repo/other/HIDDEN", "repo/open/SEEN"):
             (home.work / name).write_text("")
         home.model((".", {"commands": ["x"]}))
@@ -274,6 +290,7 @@ class Directories(BinaryTest):
         self.assertEqual(home.suggest("a", "1-1-1", cwd=repo / "open"), ["ok", "x"])
         sent = "".join(home.prompts())
         self.assertIn("?? SEEN", sent)
+        self.assertIn("in ALLOWED", sent)
         self.assertNotIn("HIDDEN", sent)
         # The repository says it covers the directory around it.
         self.git(home, repo, "config", "core.worktree", str(home.work))

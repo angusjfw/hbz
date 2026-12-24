@@ -188,22 +188,26 @@ fn directory(request: &Request, config: &Config, perms: &Perms) -> String {
 fn git(cwd: &Path, perms: &Perms) -> Option<String> {
     let top = repo::top(cwd)?;
     // Only one directory of the repository may have been allowed.
-    let within = if perms.directory(&top).0 == Access::Yes { ":/" } else { "." };
+    let whole = perms.directory(&top).0 == Access::Yes;
     let tops = repo::places(&top);
     let hidden: Vec<String> = perms
         .kept_out()
         .iter()
-        .flat_map(|dir| tops.iter().filter_map(|top| dir.strip_prefix(top).ok()))
+        .flat_map(|dir| tops.iter().filter_map(|(top, _)| dir.strip_prefix(top).ok()))
         .map(|dir| format!(":(top,exclude,literal){}", dir.display()))
         .collect();
-    let mut args = vec!["status", "--short", "--branch", "--untracked-files=normal", "--", within];
-    args.extend(hidden.iter().map(String::as_str));
-    let status = repo::git(cwd, &args)?;
+    let mut allowed = vec!["--", if whole { ":/" } else { "." }];
+    allowed.extend(hidden.iter().map(String::as_str));
+    let status = ["status", "--short", "--branch", "--untracked-files=normal"];
+    let status = repo::git(cwd, &[&status, allowed.as_slice()].concat())?;
     let mut text = format!("git status:\n{}", shortened(status.trim_end(), 25));
-    if let Some(log) = repo::git(cwd, &["log", "-5", "--format=%h %s"]) {
+    // Naming paths leaves merges out of the log, so only if some have to be.
+    let paths = if whole && hidden.is_empty() { &[] } else { allowed.as_slice() };
+    if let Some(log) = repo::git(cwd, &[&["log", "-5", "--format=%h %s"], paths].concat()) {
         text.push_str(&format!("\nLast commits:\n{}", log.trim_end()));
     }
-    if let Some(branches) = repo::git(cwd, &["branch", "--sort=-committerdate", "--format=%(refname:short)"]) {
+    let branches = ["branch", "--sort=-committerdate", "--format=%(refname:short)"];
+    if let Some(branches) = whole.then(|| repo::git(cwd, &branches)).flatten() {
         text.push_str(&format!("\nBranches, newest first:\n{}", shortened(branches.trim_end(), 15)));
     }
     if top != *cwd {

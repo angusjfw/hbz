@@ -146,7 +146,10 @@ impl<'a> Perms<'a> {
                 }
             })
         };
-        let answers: Vec<Answer> = repo::places(path).iter().filter_map(|place| nearest(place)).collect();
+        let answers: Vec<Answer> = repo::places(path)
+            .iter()
+            .filter_map(|(place, sure)| nearest(place).filter(|answer| *sure || *answer == Answer::Never))
+            .collect();
         let access = match answers.as_slice() {
             [] => Access::Ask,
             all if all.contains(&Answer::Never) => Access::No,
