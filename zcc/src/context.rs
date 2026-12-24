@@ -186,10 +186,11 @@ fn directory(request: &Request, config: &Config, perms: &Perms) -> String {
 }
 
 fn git(cwd: &Path, kept_out: &[PathBuf]) -> Option<String> {
-    let root = repo::root(cwd);
+    // Kept out here, or in the main copy if this is a worktree.
+    let tops = [repo::top(cwd)?, repo::root(cwd)];
     let hidden: Vec<String> = kept_out
         .iter()
-        .filter_map(|dir| dir.strip_prefix(&root).ok())
+        .flat_map(|dir| tops.iter().filter_map(|top| dir.strip_prefix(top).ok()))
         .map(|dir| format!(":(top,exclude,literal){}", dir.display()))
         .collect();
     let mut args = vec!["status", "--short", "--branch", "--untracked-files=normal", "--", ":/"];

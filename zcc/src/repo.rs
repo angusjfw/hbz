@@ -17,15 +17,18 @@ pub fn root(dir: &Path) -> PathBuf {
         .unwrap_or(dir)
 }
 
+/// The top of the working copy `dir` is in, which for a worktree isn't `root`.
+pub fn top(dir: &Path) -> Option<PathBuf> {
+    let top = git(dir, &["rev-parse", "--show-toplevel"])?;
+    PathBuf::from(top.trim_end()).canonicalize().ok()
+}
+
 /// Where `path` would be in the main copy of its repository, if it is in a
-/// worktree. Answers about one count for the other.
+/// worktree. Answers about the main copy count for its worktrees.
 pub fn twin(path: &Path, root: &Path) -> PathBuf {
     let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    if path.starts_with(root) {
-        return path.to_path_buf();
-    }
-    git(dir, &["rev-parse", "--show-toplevel"])
-        .and_then(|top| PathBuf::from(top.trim_end()).canonicalize().ok())
+    // A worktree can be inside the main copy, so being below `root` settles nothing.
+    top(dir)
         .and_then(|top| path.strip_prefix(top).ok().map(|rest| root.join(rest).components().collect()))
         .unwrap_or_else(|| root.to_path_buf())
 }

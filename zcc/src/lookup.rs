@@ -165,11 +165,11 @@ pub fn read(path: &Path) -> String {
 
 /// Files below `dir` whose name matches, `*` standing for anything.
 fn find(dir: &Path, name: &str, kept_out: &[PathBuf]) -> String {
-    let twin = repo::twin(dir, &repo::root(dir));
+    let twin = |path: &Path| repo::twin(path, &repo::root(path));
     let pattern = if name.contains('*') { name.to_lowercase() } else { format!("*{}*", name.to_lowercase()) };
-    let mut queue = std::collections::VecDeque::from([(dir.to_path_buf(), 0)]);
+    let mut queue = std::collections::VecDeque::from([(dir.to_path_buf(), twin(dir), 0)]);
     let (mut found, mut seen) = (Vec::new(), 0);
-    while let Some((at, depth)) = queue.pop_front() {
+    while let Some((at, at_twin, depth)) = queue.pop_front() {
         let mut entries: Vec<_> = fs::read_dir(&at).into_iter().flatten().flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
@@ -187,10 +187,14 @@ fn find(dir: &Path, name: &str, kept_out: &[PathBuf]) -> String {
                 found.push(if is_dir { shown + "/" } else { shown });
             }
             let path = entry.path();
-            let in_twin = twin.join(path.strip_prefix(dir).unwrap_or(&path));
-            let closed = kept_out.contains(&path) || kept_out.contains(&in_twin);
-            if is_dir && depth < 8 && !closed && !SKIP.contains(&file_name.as_str()) {
-                queue.push_back((entry.path(), depth + 1));
+            if !is_dir || depth >= 8 || SKIP.contains(&file_name.as_str()) {
+                continue;
+            }
+            // Another worktree starts where `.git` is a file.
+            let starts = !kept_out.is_empty() && path.join(".git").is_file();
+            let in_twin = if starts { twin(&path) } else { at_twin.join(&file_name) };
+            if !kept_out.contains(&path) && !kept_out.contains(&in_twin) {
+                queue.push_back((path, in_twin, depth + 1));
             }
         }
     }

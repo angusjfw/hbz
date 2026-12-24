@@ -131,13 +131,16 @@ class Directories(BinaryTest):
     def test_names_inside_one_kept_out_are_not_sent_either(self):
         home = self.home("", files={"open/SEEN-1": "", "private/HIDDEN": "", "private/deep/HIDDEN": ""})
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
-        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", "../tree"]):
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", "../tree"],
+                     ["worktree", "add", "-q", "../always"], ["worktree", "add", "-q", "trees/inside"]):
             subprocess.run([*git, *args], cwd=home.work, env=home.env, check=True)
         home.zcc("permissions", "set", "dir:.", "always")
+        home.zcc("permissions", "set", "dir:../always", "always")
         home.zcc("permissions", "set", "dir:private", "never")
         home.model(("you looked up", {"commands": ["x"]}), (".", {"need": [{"find": "*"}, {"list": "private"}]}))
         # The worktree has the same folders, so the answers count there too.
-        for i, top in enumerate((home.work, home.home / "tree")):
+        tops = (home.work, home.home / "tree", home.home / "always", home.work / "trees/inside")
+        for i, top in enumerate(tops):
             with self.subTest(top=top.name):
                 for name in ("open/SEEN-2", "private/HIDDEN", "private/deep/HIDDEN-2"):
                     (top / name).write_text("changed")
@@ -147,6 +150,22 @@ class Directories(BinaryTest):
                 self.assertIn("SEEN-1", sent)
                 self.assertIn("open/SEEN-2", sent.split("you looked up")[0])
                 self.assertNotIn("HIDDEN", sent)
+
+    def test_a_folder_of_one_worktree_can_be_kept_out(self):
+        home = self.home("", files={"private/x": ""})
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", "../tree"]):
+            subprocess.run([*git, *args], cwd=home.work, env=home.env, check=True)
+        tree = home.home / "tree"
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.zcc("permissions", "set", "dir:private", "never", cwd=tree)
+        for name in ("SEEN", "private/HIDDEN"):
+            (tree / name).write_text("")
+        home.model((".", {"commands": ["x"]}))
+        self.assertEqual(home.suggest("a", cwd=tree), ["ok", "x"])
+        sent = "".join(home.prompts())
+        self.assertIn("?? SEEN", sent)
+        self.assertNotIn("HIDDEN", sent)
 
     def test_key_files_are_refused_without_asking(self):
         home = self.home("")
