@@ -86,10 +86,52 @@ pub fn places(path: &Path) -> Vec<(PathBuf, bool)> {
     places
 }
 
-/// Read-only git: no locks taken, no hooks or helpers from the repository run.
+/// Read-only git: no locks taken, and nothing the repository's settings name is
+/// run. Allowing a directory is about reading it.
 pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-C"])
+    run(command(dir, args))
+}
+
+/// `git status`, which runs the filters of changed files unless they are blank.
+pub fn status(dir: &Path, paths: &[&str]) -> Option<String> {
+    let mut args = vec!["status", "--short", "--branch", "--untracked-files=normal", "--ignore-submodules=dirty"];
+    args.extend(paths);
+    let mut status = command(dir, &args);
+    let filters = filters(dir)?;
+    // Not `-c`, which would split a name with `=` in it.
+    status.env("GIT_CONFIG_COUNT", filters.len().to_string());
+    for (n, (name, value)) in filters.iter().enumerate() {
+        status.env(format!("GIT_CONFIG_KEY_{n}"), name).env(format!("GIT_CONFIG_VALUE_{n}"), value);
+    }
+    run(status)
+}
+
+/// Settings that turn off the filters set by the repository. The user's own, such
+/// as Git LFS, are left on. `None` if they can't be listed.
+fn filters(dir: &Path) -> Option<Vec<(String, &'static str)>> {
+    let names = r"^filter\..*\.(clean|process)$";
+    let list = ["config", "--includes", "--show-scope", "--name-only", "-z", "--get-regexp", names];
+    let out = command(dir, &list).output().ok()?;
+    // 1 is for none.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let mut off = Vec::new();
+    for entry in text.split_terminator('\0').collect::<Vec<_>>().chunks(2) {
+        let [scope, name] = entry else { return None };
+        if !["system", "global"].contains(scope) {
+            let filter = name.rsplit_once('.')?.0;
+            off.push((name.to_string(), ""));
+            off.push((format!("{filter}.required"), "false"));
+        }
+    }
+    Some(off)
+}
+
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut git = Command::new("git");
+    git.args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-C"])
         .arg(dir)
         .args(args)
         // Set in the shell, these would answer for every directory.
@@ -97,10 +139,15 @@ pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_COMMON_DIR")
         .env_remove("GIT_INDEX_FILE")
+        // Nothing is fetched to fill in a partial clone.
+        .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .stderr(Stdio::null());
+    git
+}
+
+fn run(mut git: Command) -> Option<String> {
+    let out = git.output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

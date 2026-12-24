@@ -198,8 +198,7 @@ fn git(cwd: &Path, perms: &Perms) -> Option<String> {
         .collect();
     let mut allowed = vec!["--", if whole { ":/" } else { "." }];
     allowed.extend(hidden.iter().map(String::as_str));
-    let status = ["status", "--short", "--branch", "--untracked-files=normal"];
-    let status = repo::git(cwd, &[&status, allowed.as_slice()].concat())?;
+    let status = repo::status(cwd, &allowed)?;
     let mut text = format!("git status:\n{}", shortened(status.trim_end(), 25));
     // Naming paths leaves merges out of the log, so only if some have to be.
     let paths = if whole && hidden.is_empty() { &[] } else { allowed.as_slice() };

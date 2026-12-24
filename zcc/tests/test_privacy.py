@@ -184,9 +184,10 @@ class Directories(BinaryTest):
         self.git(home, tree, "submodule", "--quiet", "update", "--init")
         return home, tree
 
-    def git(self, home, at, *args):
+    def git(self, home, at, *args, check=True):
         settings = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always"]
-        subprocess.run(["git", *settings, *args], cwd=at, env=home.env, check=True, capture_output=True)
+        out = subprocess.run(["git", *settings, *args], cwd=at, env=home.env, check=check, capture_output=True, text=True)
+        return out.stdout
 
     def test_a_submodule_kept_out_is_kept_out_of_worktrees(self):
         for closed, tops in (("sub", ("work", "tree")), ("sub/private", ("work", "tree", "work/sub", "tree/sub"))):
@@ -304,6 +305,59 @@ class Directories(BinaryTest):
         home.env["GIT_DIR"] = str(home.work / ".git")
         home.model((".", {"need": [{"list": "."}]}))
         self.assertEqual(home.suggest("a", cwd=home.home / "lib")[:2], ["ask", f"dir:{home.home / 'lib'}"])
+
+    def test_a_repository_cannot_run_programs(self):
+        home, _ = self.with_submodule()
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.model((".", {"commands": ["x"]}))
+        ran, program = home.home / "RAN", home.home / "program"
+        program.write_text(f"#!/bin/sh\ntouch {ran}\ncat\n")
+        program.chmod(0o755)
+        (home.home / "included").write_text(f'[filter "odd=\\"name"]\n\tclean = {program}\n\trequired\n')
+        signed = (f"tree {self.git(home, home.work, 'rev-parse', 'HEAD^{tree}').strip()}\n"
+                  "author t <t> 1700000000 +0000\ncommitter t <t> 1700000000 +0000\n"
+                  "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nSIGNED\n")
+        (home.home / "signed").write_text(signed)
+
+        def clean(at, name="x"):
+            (at / ".gitattributes").write_text(f'* filter={name}\n')
+            (at / "x").write_text("changed")
+
+        def filtered(kind):
+            self.git(home, home.work, "config", f"filter.x.{kind}", str(program))
+            clean(home.work)
+
+        def included():
+            self.git(home, home.work, "config", "include.path", str(home.home / "included"))
+            clean(home.work, 'odd="name')
+
+        def in_submodule():
+            self.git(home, home.work, "config", "submodule.sub.ignore", "none")
+            self.git(home, home.work / "sub", "config", "filter.x.clean", str(program))
+            (home.work / "sub/.gitattributes").write_text("* filter=x\n")
+            (home.work / "sub/a/a/x").write_text("changed")
+
+        def signature():
+            commit = self.git(home, home.work, "hash-object", "-t", "commit", "-w", str(home.home / "signed"))
+            self.git(home, home.work, "reset", "-q", "--soft", commit.strip())
+            self.git(home, home.work, "config", "log.showSignature", "true")
+            self.git(home, home.work, "config", "gpg.program", str(program))
+
+        ways = {"clean": lambda: filtered("clean"), "process": lambda: filtered("process"), "included": included,
+                "submodule": in_submodule, "signature": signature}
+        for i, (way, set_up) in enumerate(ways.items()):
+            with self.subTest(way=way):
+                saved = (home.work / ".git/config").read_text()
+                set_up()
+                # It is a real way in: git on its own takes it.
+                self.git(home, home.work, *(["log"] if way == "signature" else ["status"]), check=False)
+                self.assertTrue(ran.exists())
+                ran.unlink()
+                self.assertEqual(home.suggest("a", f"1-1-{i}"), ["ok", "x"])
+                self.assertFalse(ran.exists())
+                self.assertIn("SIGNED" if way == "signature" else " M x" if way != "submodule" else "git status",
+                              home.prompts()[-1])
+                (home.work / ".git/config").write_text(saved)
 
     def test_a_folder_is_asked_about_as_part_of_its_submodule_or_worktree(self):
         home, tree = self.with_submodule()
