@@ -331,6 +331,12 @@ class Directories(BinaryTest):
             self.git(home, home.work, "config", "include.path", str(home.home / "included"))
             clean(home.work, 'odd="name')
 
+        def not_text():
+            with open(home.work / ".git/config", "ab") as config:
+                config.write(b'[filter "odd\xffname"]\n\tclean = %s\n' % bytes(program))
+            (home.work / ".gitattributes").write_bytes(b"* filter=odd\xffname\n")
+            (home.work / "x").write_text("changed")
+
         def in_submodule():
             self.git(home, home.work, "config", "submodule.sub.ignore", "none")
             self.git(home, home.work / "sub", "config", "filter.x.clean", str(program))
@@ -344,7 +350,7 @@ class Directories(BinaryTest):
             self.git(home, home.work, "config", "gpg.program", str(program))
 
         ways = {"clean": lambda: filtered("clean"), "process": lambda: filtered("process"), "included": included,
-                "submodule": in_submodule, "signature": signature}
+                "not text": not_text, "submodule": in_submodule, "signature": signature}
         for i, (way, set_up) in enumerate(ways.items()):
             with self.subTest(way=way):
                 saved = (home.work / ".git/config").read_text()

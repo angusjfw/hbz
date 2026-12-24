@@ -1,6 +1,8 @@
 //! Which project a directory belongs to.
 
 use std::{
+    ffi::OsString,
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -108,22 +110,21 @@ pub fn status(dir: &Path, paths: &[&str]) -> Option<String> {
 
 /// Settings that turn off the filters set by the repository. The user's own, such
 /// as Git LFS, are left on. `None` if they can't be listed.
-fn filters(dir: &Path) -> Option<Vec<(String, &'static str)>> {
-    let names = r"^filter\..*\.(clean|process)$";
-    let list = ["config", "--includes", "--show-scope", "--name-only", "-z", "--get-regexp", names];
-    let out = command(dir, &list).output().ok()?;
-    // 1 is for none.
-    if !matches!(out.status.code(), Some(0 | 1)) {
+fn filters(dir: &Path) -> Option<Vec<(OsString, &'static str)>> {
+    let out = command(dir, &["config", "--includes", "--show-scope", "--name-only", "-z", "--list"]).output().ok()?;
+    if !out.status.success() {
         return None;
     }
-    let text = String::from_utf8(out.stdout).ok()?;
+    // Compared as bytes: a name needn't be text.
+    let entries: Vec<&[u8]> = out.stdout.split(|&b| b == 0).collect();
     let mut off = Vec::new();
-    for entry in text.split_terminator('\0').collect::<Vec<_>>().chunks(2) {
+    for entry in entries.chunks_exact(2) {
         let [scope, name] = entry else { return None };
-        if !["system", "global"].contains(scope) {
-            let filter = name.rsplit_once('.')?.0;
-            off.push((name.to_string(), ""));
-            off.push((format!("{filter}.required"), "false"));
+        let filter = name.strip_suffix(b"clean").or_else(|| name.strip_suffix(b"process"));
+        let Some(filter) = filter.filter(|f| f.starts_with(b"filter.")) else { continue };
+        if *scope != b"system" && *scope != b"global" {
+            off.push((OsString::from_vec(name.to_vec()), ""));
+            off.push((OsString::from_vec([filter, b"required"].concat()), "false"));
         }
     }
     Some(off)
