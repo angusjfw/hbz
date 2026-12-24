@@ -2,7 +2,7 @@ DIR=$(shell pwd)
 N_PREFIX ?= $(HOME)/.n
 WT_VERSION ?= 0.80.0
 
-.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi firmware zcc zcc-test zcc-eval help
+.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi debian firmware zcc zcc-test zcc-eval help
 
 install: mac ## Default target: full macOS install
 
@@ -182,7 +182,8 @@ endef
 
 ai: claude pi browser ## Set up both coding agents: Claude Code and pi
 
-claude: ## Symlink Claude Code config (instructions, settings, hooks, skills)
+claude: ## Symlink Claude Code config (instructions, settings, hooks, skills); install Claude Code if missing (macOS gets it from brew)
+	@command -v claude >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash
 	@# instructions
 	mkdir -p ~/.claude/hooks ~/.claude/skills
 	ln -sf ${DIR}/agents/AGENTS.md ~/.claude/CLAUDE.md
@@ -258,7 +259,7 @@ macos-defaults: ## Apply macOS accent/highlight colour defaults
 	defaults write NSGlobalDomain AppleAccentColor -int -1
 	defaults write NSGlobalDomain AppleHighlightColor -string "1.000000 0.937255 0.690196 Yellow"
 
-# --- Raspberry Pi (Raspberry Pi OS / Debian) targets ---
+# --- Debian targets (Ubuntu, Raspberry Pi OS) ---
 
 apt: ## Install Debian packages from apt/pkglist.txt
 	sudo apt-get update
@@ -272,8 +273,14 @@ node: ## Install Node LTS via n (N_PREFIX=~/.n) + pure-prompt
 	N_PREFIX="$(N_PREFIX)" ~/.local/bin/n install lts
 	@# the prompt ~/.zshrc expects (brew's `pure` on the Mac)
 	PATH="$(N_PREFIX)/bin:$$PATH" npm install -g --prefix ~/.npm-global pure-prompt
+	@# npm skips the package's postinstall, which makes the names zsh looks for
+	ln -sf pure.zsh ~/.npm-global/lib/node_modules/pure-prompt/prompt_pure_setup
+	ln -sf async.zsh ~/.npm-global/lib/node_modules/pure-prompt/async
 
 rpi: apt node zsh vim nvim tmux z git worktrunk pi ## Raspberry Pi coding setup (shell, editor, tmux, node, pi)
+	sudo chsh -s "$$(command -v zsh)" "$$(whoami)"
+
+debian: apt node common z ## Headless Debian/Ubuntu dev box (shell, editor, tmux, node, coding agents)
 	sudo chsh -s "$$(command -v zsh)" "$$(whoami)"
 
 # --- Arch targets ---
