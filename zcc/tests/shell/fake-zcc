@@ -1,0 +1,110 @@
+#!/usr/bin/python3 -IS
+"""Stands in for zcc behind the zsh layer: canned replies, no model.
+
+    $FAKE/log        every call, with what it was sent
+    $FAKE/questions  "what<TAB>question" lines to ask when turned on
+    $FAKE_LINES      where line context files go
+    $FAKE_DELAY      seconds to think for
+"""
+
+import json
+import os
+import sys
+import time
+
+FAKE = os.environ["FAKE"]
+LINES = os.environ["FAKE_LINES"]
+DELAY = float(os.environ.get("FAKE_DELAY", 0))
+
+LONG = ('find . -type f -name "*.log" -mtime +30 -not -path "./node_modules/*" -not -path "./.git/*" -print0 '
+        '| xargs -0 -n 50 gzip --best --verbose && du -sh . | tee -a cleanup-report.txt')
+REPLIES = [
+    ("git l", ["ok", "git log --oneline -20", "git log --stat -5", "git ls-files"]),
+    ("biggest", ["ok", "du -ah . | sort -rh | head -20", "ls -lhS | head"]),
+    ("run ", ["ok", "npm run dev"]),
+    ("long", ["ok", LONG]),
+    ("which", ["say", "two apps here, web and api: say which one"]),
+    ("fail", ["err", "claude: not logged in"]),
+    ("slow", ["err", "timed out after 15s"]),
+    ("none", ["ok"]),
+]
+
+
+def log(kind, fields):
+    with open(f"{FAKE}/log", "a") as f:
+        f.write(json.dumps([kind, *fields], ensure_ascii=False) + "\n")
+
+
+def read_fields():
+    fields = sys.stdin.buffer.read().decode(errors="replace").split("\0")[:-1]
+    return fields, dict(f.split("=", 1) for f in fields)
+
+
+def reply(*records):
+    sys.stdout.write("".join(r + "\0" for r in records))
+
+
+def answers():
+    """Remembered answers, one file for each question."""
+    return {n.removeprefix("answer-").replace("_", "/"): open(f"{FAKE}/{n}").read()
+            for n in os.listdir(FAKE) if n.startswith("answer-")}
+
+
+def begin(line):
+    open(f"{LINES}/{line}", "w").close()
+    if os.path.exists(f"{FAKE}/questions"):
+        for entry in open(f"{FAKE}/questions"):
+            if entry.split("\t")[0] not in answers():
+                print(entry, end="")
+
+
+def answer(line, what, given):
+    if given == "once":
+        with open(f"{LINES}/{line}", "a") as f:
+            f.write(what + "\n")
+    else:
+        with open(f"{FAKE}/answer-{what.replace('/', '_')}", "w") as f:
+            f.write(given)
+
+
+def suggest():
+    fields, v = read_fields()
+    time.sleep(int(v["delay"]) / 1000)
+    log("suggest", fields)
+    typed = v["buffer"]
+    time.sleep(DELAY * (4 if typed.startswith("slow") else 1))
+    if v["more"] == "1":
+        return reply("ok", *(["find . -type f -size +10M"] if typed.startswith("biggest") else []))
+    if typed.startswith("crash"):
+        sys.exit(1)
+    if typed.startswith("ask"):
+        given = answers().get("dir:other")
+        if given == "always" or "dir:other" in open(f"{LINES}/{v['line']}").read():
+            return reply("ok", "less ~/other/README.md")
+        return reply("say", "can't read ~/other") if given else reply("ask", "dir:other", "read files in ~/other?")
+    for start, records in REPLIES:
+        if typed.startswith(start):
+            return reply(*records)
+    if typed.startswith("echo "):
+        return reply("ok", typed + " world")
+    reply("ok", "echo '" + typed.replace("'", "") + "'")
+
+
+def main():
+    os.umask(0o077)
+    kind, args = sys.argv[1], sys.argv[2:]
+    if kind == "begin":
+        log(kind, args)
+        begin(args[args.index("--line") + 1])
+    elif kind == "answer":
+        log(kind, args)
+        answer(args[args.index("--line") + 1], *args[args.index("--") + 1:])
+    elif kind == "finish":
+        fields, v = read_fields()
+        log(kind, fields)
+        os.unlink(f"{LINES}/{v['line']}")
+    elif kind == "suggest":
+        suggest()
+
+
+main()

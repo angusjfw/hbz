@@ -1,0 +1,17 @@
+[package]
+name = "zcc"
+version = "0.1.0"
+edition = "2024"
+description = "Shell command assistant: LLM suggestions as ghost text in zsh"
+publish = false
+
+[dependencies]
+anthropic = "0.5"
+clap = { version = "4.6.10", features = ["derive"] }
+libc = "0.2.192"
+regex = "1.13.2"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt", "time", "process", "io-util", "signal", "macros"] }
+toml = "1.2.3"

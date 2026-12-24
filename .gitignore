@@ -16,6 +16,7 @@ brew/Brewfile.work
 
 # Subproject build artifacts
 keyboard/session-leds/agent-deck/target/
+zcc/target/
 __pycache__/
 
 # Live settings — the tools and local edits write to them; `make claude` / `make pi`
