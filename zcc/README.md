@@ -52,6 +52,7 @@ notes = "claude/claude-haiku-5-5"    # writes notes, in the background
 | `claude` | the `claude` program and its login; a suggestion takes 2 to 3 seconds |
 | `anthropic` | the Claude API, with `ANTHROPIC_API_KEY` or a login from `ant auth login` |
 | `ollama` | Ollama on this machine |
+| `openai` | OpenAI chat completions, with `OPENAI_API_KEY` |
 
 Add others, or change these, by name:
 
@@ -61,12 +62,18 @@ kind = "ollama"
 url = "https://ollama.com"
 key_env = "OLLAMA_API_KEY"         # the variable that holds the key, not the key
 
+[providers.compat]                 # any OpenAI-compatible endpoint (e.g. Ollama /v1, DeepSeek)
+kind = "openai"
+url = "http://127.0.0.1:11434/v1"
+reasoning_effort = "none"
+
 [providers.mine]                   # any program: prompt on stdin, reply on stdout
 kind = "command"
 argv = ["my-model", "--quiet"]
 ```
 
-`claude` and `anthropic` providers also take `effort` (default `"low"`).
+`claude` and `anthropic` providers also take `effort` (default `"low"`). `ollama` takes `think`
+(default `false`), and `openai` takes an optional `reasoning_effort`.
 
 ## Settings
 

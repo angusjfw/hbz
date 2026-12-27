@@ -57,6 +57,17 @@ pub enum Provider {
         url: String,
         #[serde(default)]
         key_env: Option<String>,
+        #[serde(default)]
+        think: bool,
+    },
+    /// Any OpenAI-compatible chat completions API.
+    OpenAi {
+        #[serde(default = "openai_url")]
+        url: String,
+        #[serde(default)]
+        key_env: Option<String>,
+        #[serde(default)]
+        reasoning_effort: Option<String>,
     },
     /// Any program that reads the prompt on stdin and prints a reply.
     Command { argv: Vec<String> },
@@ -76,6 +87,12 @@ fn anthropic_key() -> String {
 }
 fn ollama_url() -> String {
     "http://127.0.0.1:11434".into()
+}
+fn openai_url() -> String {
+    "https://api.openai.com/v1".into()
+}
+fn openai_key() -> String {
+    "OPENAI_API_KEY".into()
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,9 +189,9 @@ impl Config {
         }
     }
 
-    /// The provider and model behind `provider/model`. The three built-in
-    /// providers need no entry in the file.
-    pub fn resolve(&self, spec: &str) -> Result<(Provider, String), String> {
+    /// The provider name, configuration and model behind `provider/model`.
+    /// Built-in providers need no entry in the file.
+    pub fn resolve(&self, spec: &str) -> Result<(String, Provider, String), String> {
         let (name, model) = spec
             .split_once('/')
             .ok_or_else(|| format!("model `{spec}` should be `provider/model`"))?;
@@ -184,10 +201,13 @@ impl Config {
             (None, "anthropic") => {
                 Provider::Anthropic { url: anthropic_url(), key_env: anthropic_key(), effort: low() }
             }
-            (None, "ollama") => Provider::Ollama { url: ollama_url(), key_env: None },
+            (None, "ollama") => Provider::Ollama { url: ollama_url(), key_env: None, think: false },
+            (None, "openai") => {
+                Provider::OpenAi { url: openai_url(), key_env: Some(openai_key()), reasoning_effort: None }
+            }
             _ => return Err(format!("no provider `{name}` in the config")),
         };
-        Ok((provider, model.to_string()))
+        Ok((name.to_string(), provider, model.to_string()))
     }
 }
 
@@ -208,6 +228,6 @@ mod tests {
             let key = line.split(" = ").next().unwrap();
             assert!(default.contains(&format!("{key}: ")), "{key}");
         }
-        assert_eq!(toml::from_str::<Config>(providers).unwrap().providers.len(), 2);
+        assert_eq!(toml::from_str::<Config>(providers).unwrap().providers.len(), 3);
     }
 }

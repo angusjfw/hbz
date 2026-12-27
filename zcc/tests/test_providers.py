@@ -147,15 +147,21 @@ class Ollama(ProviderTest):
 
     def test_the_request_and_the_reply(self):
         server = self.server(body={"message": {"role": "assistant", "content": '{"commands": ["git log"]}'},
-                                   "prompt_eval_count": 30, "eval_count": 4})
+                                   "prompt_eval_count": 30, "prompt_eval_cached_count": 20, "eval_count": 4})
         home = self.ollama(server)
         self.assertEqual(home.suggest("git l"), ["ok", "git log"])
         [(path, headers, body)] = server.requests
-        self.assertEqual((path, body["model"], body["stream"]), ("/api/chat", "qwen:7b", False))
+        self.assertEqual((path, body["model"], body["stream"], body["think"]), ("/api/chat", "qwen:7b", False, False))
         self.assertEqual([m["role"] for m in body["messages"]], ["system", "user"])
         self.assertNotIn("authorization", headers)
         [call] = self.calls(home)
-        self.assertEqual((call["input"], call["output"]), (30, 4))
+        self.assertEqual((call["input"], call["cached"], call["output"]), (30, 20, 4))
+
+    def test_think_can_be_turned_on(self):
+        server = self.server(body={"message": {"content": '{"commands": ["git log"]}'}})
+        home = self.ollama(server, "think = true")
+        self.assertEqual(home.suggest("git l"), ["ok", "git log"])
+        self.assertTrue(server.requests[0][2]["think"])
 
     def test_the_cloud_takes_a_key(self):
         server = self.server(body={"message": {"content": '{"commands": ["git log"]}'}})
@@ -164,10 +170,68 @@ class Ollama(ProviderTest):
         self.assertEqual(server.requests[0][1]["authorization"], "Bearer key-for-tests")
 
     def test_failures_are_named(self):
-        self.assertEqual(self.ollama(self.server(404)).suggest("x"), ["err", "Ollama has no model `qwen:7b`"])
-        self.assertEqual(self.ollama(self.server()).suggest("x"), ["err", "Ollama sent something unreadable"])
+        self.assertEqual(self.ollama(self.server(404)).suggest("x"), ["err", "o has no model `qwen:7b`"])
+        self.assertEqual(self.ollama(self.server()).suggest("x"), ["err", "o sent something unreadable"])
         home = self.ollama(self.server(), 'key_env = "TEST_KEY"')
-        self.assertEqual(home.suggest("x"), ["err", "no Ollama key: set TEST_KEY"])
+        self.assertEqual(home.suggest("x"), ["err", "no o key: set TEST_KEY"])
+
+
+class OpenAi(ProviderTest):
+    def openai(self, server, extra="", **options):
+        home = self.home(**options)
+        home.config(f'timeout_ms = 1500\n[providers.ds]\nkind = "openai"\nurl = "{server.url}/v1"\n{extra}',
+                    model="ds/deepseek-v4.1-flash:1214:cloud")
+        return home
+
+    def reply(self, text, usage=None, **more):
+        msg = {"role": "assistant", "content": text} | more
+        return {"model": "deepseek-v4.1-flash:1214", "choices": [{"message": msg}],
+                "usage": usage or {"prompt_tokens": 50, "completion_tokens": 6,
+                                   "prompt_tokens_details": {"cached_tokens": 40}}}
+
+    def test_the_request_and_the_reply(self):
+        server = self.server(body=self.reply('{"commands": ["git log"]}'))
+        home = self.openai(server, 'reasoning_effort = "none"')
+        self.assertEqual(home.suggest("git l"), ["ok", "git log"])
+        [(path, headers, body)] = server.requests
+        self.assertEqual((path, body["model"], body["reasoning_effort"]),
+                         ("/v1/chat/completions", "deepseek-v4.1-flash:1214:cloud", "none"))
+        self.assertEqual([m["role"] for m in body["messages"]], ["system", "user"])
+        self.assertNotIn("authorization", headers)
+        [call] = self.calls(home)
+        self.assertEqual((call["input"], call["cached"], call["output"], call["replied"]),
+                         (50, 40, 6, "deepseek-v4.1-flash:1214"))
+
+    def test_deepseek_cache_hit_field_and_auth(self):
+        server = self.server(body=self.reply('{"commands": ["git log"]}',
+                                             usage={"prompt_tokens": 60, "completion_tokens": 5, "prompt_cache_hit_tokens": 48}))
+        home = self.openai(server, 'key_env = "DS_KEY"', env={"DS_KEY": "secret-key"})
+        self.assertEqual(home.suggest("git l"), ["ok", "git log"])
+        self.assertEqual(server.requests[0][1]["authorization"], "Bearer secret-key")
+        self.assertNotIn("reasoning_effort", server.requests[0][2])
+        [call] = self.calls(home)
+        self.assertEqual((call["input"], call["cached"], call["output"]), (60, 48, 5))
+
+    def test_failures_are_named(self):
+        for status, says in [(401, "ds refused the key"), (404, "ds has no model `deepseek-v4.1-flash:1214:cloud`"),
+                             (429, "ds says you are over a limit"), (500, "ds is having trouble")]:
+            with self.subTest(status=status):
+                kind, text = self.openai(self.server(status)).suggest("x")
+                self.assertEqual(kind, "err")
+                self.assertIn(says, text)
+        self.assertEqual(self.openai(self.server()).suggest("x"), ["err", "ds sent something unreadable"])
+        self.assertEqual(self.openai(self.server(body=self.reply(None, refusal="no"))).suggest("x"),
+                         ["err", "the model declined to answer"])
+        home = self.openai(self.server(), 'key_env = "DS_KEY"', env={"DS_KEY": ""})
+        self.assertEqual(home.suggest("x"), ["err", "no ds key: set DS_KEY"])
+
+    def test_no_reply_in_time_and_nothing_listening(self):
+        home = self.openai(self.server(body=self.reply("{}"), delay=4))
+        self.assertEqual(home.suggest("x"), ["err", "no reply from ds/deepseek-v4.1-flash:1214:cloud in 2s"])
+        server = self.server()
+        home = self.openai(server)
+        server.http.server_close()
+        self.assertEqual(home.suggest("x"), ["err", "can't reach ds"])
 
 
 def alive(pid):

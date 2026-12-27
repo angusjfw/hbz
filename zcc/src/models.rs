@@ -21,6 +21,7 @@ use std::{
     io::Write,
     os::fd::AsRawFd,
     process::Stdio,
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -51,7 +52,7 @@ struct Usage {
 type Outcome = Result<(String, Usage, Option<Program>), String>;
 
 pub async fn ask(config: &Config, spec: &str, prompt: &Prompt) -> Result<Answer, String> {
-    let (provider, model) = config.resolve(spec)?;
+    let (name, provider, model) = config.resolve(spec)?;
     let limit = Duration::from_millis(config.timeout_ms);
     if config.record.cost {
         cost::started(spec);
@@ -61,7 +62,12 @@ pub async fn ask(config: &Config, spec: &str, prompt: &Prompt) -> Result<Answer,
         match &provider {
             Provider::Claude { program, effort } => claude(program, effort, &model, prompt).await,
             Provider::Anthropic { url, key_env, effort } => anthropic(url, key_env, effort, &model, prompt, limit).await,
-            Provider::Ollama { url, key_env } => ollama(url, key_env.as_deref(), &model, prompt).await,
+            Provider::Ollama { url, key_env, think } => {
+                ollama(&name, url, key_env.as_deref(), *think, &model, prompt).await
+            }
+            Provider::OpenAi { url, key_env, reasoning_effort } => {
+                openai(&name, url, key_env.as_deref(), reasoning_effort.as_deref(), &model, prompt).await
+            }
             Provider::Command { argv } => command(argv, &model, prompt).await,
         }
     };
@@ -254,37 +260,102 @@ async fn anthropic(url: &str, key_env: &str, effort: &str, model: &str, prompt: 
     Ok((message.text(), usage, None))
 }
 
+fn http() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(reqwest::Client::new)
+}
+
 /// Ollama's own API, on this machine or in its cloud.
-async fn ollama(url: &str, key_env: Option<&str>, model: &str, prompt: &Prompt) -> Outcome {
-    let mut request = reqwest::Client::new().post(format!("{}/api/chat", url.trim_end_matches('/'))).json(&json!({
+async fn ollama(who: &str, url: &str, key_env: Option<&str>, think: bool, model: &str, prompt: &Prompt) -> Outcome {
+    let mut request = http().post(format!("{}/api/chat", url.trim_end_matches('/'))).json(&json!({
         "model": model,
         "stream": false,
-        "think": false,
+        "think": think,
         "messages": [
             {"role": "system", "content": prompt.system.as_str()},
             {"role": "user", "content": prompt.user.as_str()},
         ],
     }));
     if let Some(name) = key_env {
-        let key = std::env::var(name).map_err(|_| format!("no Ollama key: set {name}"))?;
+        let key = std::env::var(name)
+            .ok()
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| format!("no {who} key: set {name}"))?;
         request = request.bearer_auth(key);
     }
-    let response = request.send().await.map_err(|_| "can't reach Ollama".to_string())?;
+    let response = request.send().await.map_err(|_| format!("can't reach {who}"))?;
     let status = response.status().as_u16();
     if status != 200 {
         return Err(match status {
-            404 => format!("Ollama has no model `{model}`"),
-            _ => http_error("Ollama", status),
+            404 => format!("{who} has no model `{model}`"),
+            _ => http_error(who, status),
         });
     }
-    let body: Value = response.json().await.map_err(|_| "Ollama sent something unreadable".to_string())?;
-    let text = body["message"]["content"].as_str().ok_or("Ollama sent something unreadable")?;
+    let body: Value = response.json().await.map_err(|_| format!("{who} sent something unreadable"))?;
+    let text = body["message"]["content"].as_str().ok_or_else(|| format!("{who} sent something unreadable"))?;
     let count = |name: &str| body[name].as_u64().unwrap_or(0);
+    let cached = count("prompt_eval_cached_count");
     let usage = Usage {
         replied: body["model"].as_str().unwrap_or("").to_string(),
-        input: count("prompt_eval_count"),
-        cached: 0,
+        input: count("prompt_eval_count").max(cached),
+        cached,
         output: count("eval_count"),
+        usd: None,
+    };
+    Ok((text.to_string(), usage, None))
+}
+
+/// Any OpenAI-compatible chat completions API.
+async fn openai(
+    who: &str,
+    url: &str,
+    key_env: Option<&str>,
+    reasoning_effort: Option<&str>,
+    model: &str,
+    prompt: &Prompt,
+) -> Outcome {
+    let mut payload = json!({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": prompt.system.as_str()},
+            {"role": "user", "content": prompt.user.as_str()},
+        ],
+    });
+    if let Some(effort) = reasoning_effort {
+        payload["reasoning_effort"] = json!(effort);
+    }
+    let mut request = http().post(format!("{}/chat/completions", url.trim_end_matches('/'))).json(&payload);
+    if let Some(name) = key_env {
+        let key = std::env::var(name)
+            .ok()
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| format!("no {who} key: set {name}"))?;
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.map_err(|_| format!("can't reach {who}"))?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(match status {
+            404 => format!("{who} has no model `{model}`"),
+            _ => http_error(who, status),
+        });
+    }
+    let body: Value = response.json().await.map_err(|_| format!("{who} sent something unreadable"))?;
+    let message = &body["choices"][0]["message"];
+    if message["refusal"].as_str().is_some_and(|s| !s.is_empty()) {
+        return Err("the model declined to answer".into());
+    }
+    let text = message["content"].as_str().ok_or_else(|| format!("{who} sent something unreadable"))?;
+    let u = &body["usage"];
+    let cached = u["prompt_tokens_details"]["cached_tokens"]
+        .as_u64()
+        .or_else(|| u["prompt_cache_hit_tokens"].as_u64())
+        .unwrap_or(0);
+    let usage = Usage {
+        replied: body["model"].as_str().unwrap_or("").to_string(),
+        input: u["prompt_tokens"].as_u64().unwrap_or(0),
+        cached,
+        output: u["completion_tokens"].as_u64().unwrap_or(0),
         usd: None,
     };
     Ok((text.to_string(), usage, None))
