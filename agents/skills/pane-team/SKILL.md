@@ -17,7 +17,7 @@ description: >-
 Workers are full agent sessions in panes of the user's tmux server, visible
 and steerable by the user. A pane is the unit; a window just holds panes.
 A worker normally runs your own agent CLI; a different one (`claude`,
-`pi`, `codex`) only when the user asks for it. Mixed teams are fine then.
+`pi`, `codex`, `agy`) only when the user asks for it. Mixed teams are fine then.
 
 pane-team is part of amx. It builds on tmux interaction, each harness's
 native messaging and pi's session-control extension. A manager session is
@@ -73,8 +73,10 @@ tmux split-window -d -P -F '#{pane_id}' -c "$cwd" \
 ```
 
 where `<agent>` is your own CLI, not a pick from a menu: run `amx whoami`
-and use its `harness=` (`pi` in a pi session). Use another harness only
-when the user names one. Add `--session-control` before the `--` on pi
+and use its `harness=` (`pi` in a pi session, `agy` in an Antigravity CLI
+session). Use another harness only when the user names one. For `agy`,
+omit `--name` and pass the brief with `-i "$(cat $brief_file)"`. Add
+`--session-control` before the `--` on pi
 only when its optional messaging extension is available and needed: pi
 treats the token after an extension flag as that flag's value, so a brief
 placed straight after `--session-control` is swallowed and never sent.

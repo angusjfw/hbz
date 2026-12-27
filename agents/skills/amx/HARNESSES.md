@@ -4,7 +4,7 @@ What differs between agent harnesses and generic commands for the manager. `amx`
 mechanical differences (launch and resume lines, transcript locations,
 pane detection); this page covers what you need to decide or know.
 
-A managed session can mix Claude, pi, Codex and generic command panes.
+A managed session can mix Claude, pi, Codex, agy and generic command panes.
 The entry's harness is its primary/default; each agent worker records its
 own harness. A manager can manage and spawn any supported harness. Use the worker's section
 for models, launch and resume; use the manager's section for watch,
@@ -109,6 +109,45 @@ Read this when Claude is the chosen harness, not as a reason to choose it.
   harness's spinner conventions.
 - As a manager, use the capabilities actually exposed in the session.
   Without idle notifications, reconcile on each turn.
+
+## Antigravity CLI (`agy`)
+
+- Models: tier-based, like Claude:
+  - Mechanical, small, clear scope → `gemini-helium`.
+  - Engineering, design, cross-system work, debugging, non-trivial review,
+    and the default when unsure → `gemini-4-neon`.
+  - `default` uses `model` from `~/.gemini/antigravity-cli/settings.json`.
+- Effort (`--effort`): `low` for small/mechanical, `medium` for moderate,
+  `high` up to `xhigh`/`max` for large, ambiguous or hard. Blank or thin
+  signal: `gemini-4-neon`, `medium`.
+- Resume does not restore model or effort (`agy --resume` falls back to
+  `settings.json`); `amx` replays both `--model` and `--effort` on resume,
+  including for secondary workers.
+- Identity: `agy` assigns its own UUID (no `--session-id` or `--name`).
+  Brief launches (`-i`) fire `SessionStart` immediately; blank launches
+  create the conversation lazily on the first user prompt, so
+  `session_id=unknown` until then. `--resume` does not fire `SessionStart`.
+- Session hooks: `SessionStart` in `~/.gemini/config/hooks.json` runs
+  `amx hook --harness agy`. There is no `SessionEnd` hook (auto-registered
+  entries stay until `amx reconcile` / `amx reg rm`) and no `Notification`
+  hook (permission prompts stay `working` in `agent-status`).
+- Workspace trust: a spawn into an untrusted directory stops on the
+  "Do you trust the contents of this project?" dialog before hooks run.
+  The amx wrapper lists the session as `starting`; capture the pane to
+  check, and let the user confirm it.
+- Watch: run `amx watch --once --ignore-pane <your pane>` in a background
+  `run_command`; it exits 0 on the first change and wakes you automatically.
+  Reconcile, report, and re-arm.
+- Task list: yes, via `update_steps` for live progress.
+- Subagents with a model choice: yes (`invoke_subagent` with `Model`).
+- Worker skill command: `/amx-worker <mode>`.
+- Messaging: no cross-pane native tool. `amx msg` checks busy state and
+  reads the `agy` input box (`empty`, `ghost`, `draft`, `no-box`) before
+  typing into the pane.
+- Busy in a capture: a braille spinner (`⣾ Generating...`,
+  `⣻ Running command...`). Idle: `>` input box bordered by `─` rules with
+  `? for shortcuts` below. Placeholder text (`Auto mode: ...`) is rendered
+  muted, not dim; `capture-pane -p` strips the color.
 
 ## Generic commands
 

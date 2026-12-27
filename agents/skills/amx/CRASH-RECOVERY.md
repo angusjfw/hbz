@@ -19,7 +19,7 @@ cp -R ~/.local/state/agent-status \
   ~/.local/state/amx/agent-status.crash-$(date +%Y%m%dT%H%M%S)
 ```
 
-It maps every agent session id (Claude and pi) to its pane, per tmux
+It maps every agent session id (Claude, pi and agy) to its pane, per tmux
 session, so it can name conversations nothing else knows about. It wipes
 itself during recovery: pane ids don't survive a server restart, and the
 first event in a recreated session drops every other id recorded for it.
@@ -74,6 +74,9 @@ Per agent pane, take the session id from the first route that has it:
    it uniquely against local Codex metadata/transcripts, never by cwd or
    mtime alone. `amx transcripts codex <cwd> --grep <prefix>` can locate
    JSONL rollouts; use Codex's own session browser for other storage.
+   agy: a saved `--resume`, `--conversation` or `-r` argument carries the
+   native ID; otherwise check the session log, the copied agent-status
+   store, or `amx transcripts agy <cwd> --grep …`.
 3. The session log: the last `start` line for that tmux session and pane
    (`grep '"pane": "%<id>"' ~/.local/state/amx/session-log.jsonl`, or by
    tmux session and cwd, since pane ids don't survive the restart).
@@ -82,7 +85,7 @@ Per agent pane, take the session id from the first route that has it:
 
 Then per entry, write a resume_state from the save file (format in
 `REFERENCE.md`), preserving each pane's harness, primary role, label,
-effort and extra arguments. Pane positions do not establish ownership if
+model, effort and extra arguments. Pane positions do not establish ownership if
 the primary disappeared. Set it with
 `amx reg set <id> resume_state=<path> shutdown=now` and
 `amx reg unset <id> tmux_session`, and run `amx rebuild <id>`.

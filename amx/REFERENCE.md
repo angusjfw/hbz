@@ -49,7 +49,7 @@ Header lines (before the first `## `):
 
 Entry fields (all optional; unknown fields and prose are kept):
 
-- `harness`: the primary/default harness: `claude`, `pi`, `codex` or
+- `harness`: the primary/default harness: `claude`, `pi`, `codex`, `agy` or
   `command`. Absent means `claude` for legacy records; new spawns use the
   manager's own harness. It does not restrict other panes.
 - `command`: the shell command for a generic session. Restarted as written
@@ -78,7 +78,7 @@ Entry fields (all optional; unknown fields and prose are kept):
 - `resumed_session_id`: the primary agent's session id, never truncated.
   The primary starts in the first window's pane 0; managed panes retain
   their roles across renumbering and rebuilds. Assigned at spawn for
-  Claude/pi; discovered from native identity for Codex. Absent for generic commands and while
+  Claude/pi; discovered from hooks or native identity for agy and Codex. Absent for generic commands and while
   an agent's native identity is unknown.
 - `worker`: repeatable, one per agent pane beyond the primary:
   `<session-id> harness=<h> cwd=<path> [label=<name>] [model=<m>]
@@ -140,8 +140,8 @@ the wrap notes recorded at removal.
   after the user explicitly agrees to affect the entire container.
   Both refuse while any other agent pane in the session is `working` or
   `needs_input`, naming each one; `--force` overrides, after looking at
-  the panes. Only hook-fed (Claude) panes have a busy state; pi and Codex
-  panes are not checked.
+  the panes. Hook-fed panes (Claude, agy, and pi with its status integration)
+  have a busy state; Codex panes are not checked.
   A manager targeting another session is not subject to that caller guard.
 - The manager owns the header, spawn and cold resume.
 - `spawn`, including `--into` panes, refuses when free memory is under
@@ -191,7 +191,7 @@ TARGET is anything `amx resolve` accepts. The route:
 
 - pi target whose `~/.pi/session-control/<session_id>.sock` answers:
   the socket (`follow_up`; `--steer` interrupts the current turn).
-- Any other chat agent (Claude, Codex, pi without a socket): typed into
+- Any other chat agent (Claude, Codex, agy, pi without a socket): typed into
   the pane. A bracketed paste, Escape if the pane shows vim INSERT mode,
   then Enter.
 - `--via socket` or `--via pane` forces a route; a forced route that
@@ -258,9 +258,11 @@ shell: zsh
   harness `claude`.
 - Any other `## ` section is prose for the reader.
 - `amx rebuild` builds agent panes' commands from `session_id`, `harness`
-  and per-pane effort/extra arguments, and replays other panes' `command:`
-  as written. Native resume restores models; Claude/Codex effort and
-  explicit extra arguments are replayed for secondary agents too.
+  and per-pane model/effort/extra arguments, and replays other panes' `command:`
+  as written. Native resume restores models for Claude, pi and Codex; agy
+  `--resume` falls back to `settings.json`, so amx replays both model and
+  effort for agy panes (and effort and explicit extra arguments for
+  Claude/Codex, including secondary agents).
   A declared agent command without `session_id` is rejected, not silently
   treated as a generic restart. Leave its command empty for a shell if
   the native ID cannot be recovered; fresh agent starts are explicit.
@@ -276,6 +278,7 @@ shell: zsh
 | `claude` | Native `--session-id` | Native `--resume` |
 | `pi` | Native `--session-id` | Exact saved project session; missing transcript is an error |
 | `codex` | Native terminal title, resolved to a full ID | Native `codex resume <id>` |
+| `agy` | `SessionStart` hook (`conversationId`) or `--resume`/`--conversation` argv | Native `agy [--model <m>] [--effort <e>] --resume <id>` |
 | `command` | None | Restart the recorded shell command |
 
 Core management requires Python 3 and tmux, not agent hooks, skills or
@@ -344,6 +347,35 @@ set, local `state_*.sqlite` thread indexes and JSONL rollout metadata.
 storage formats may require Codex's own session browser. Native IDs and
 stored transcripts are separate capabilities.
 
+### Antigravity CLI (`agy`) identity
+
+`agy` assigns its own UUID conversation ID; there is no `--session-id` or
+`--name` flag. With a brief (`-i`), `SessionStart` fires immediately and
+`amx hook --harness agy` records `conversationId` before startup observation
+finishes. On a blank launch, `agy` creates the conversation lazily on the
+first prompt, so startup prints `session_id=unknown` until then (and a
+workspace trust dialog also holds hooks back until confirmed). `--resume`
+does not fire `SessionStart`; `amx` reads the ID from pane metadata or
+`--resume`/`--conversation`/`-r` argv, and replays both `--model` and
+`--effort` on resume because `agy --resume` otherwise falls back to
+`settings.json`.
+
+Subagent hooks are ignored when `ANTIGRAVITY_ROOT_CONVERSATION_ID` differs
+from `conversationId` or `conversation_summaries.db` marks the conversation
+as non-top-level. `amx hook --harness agy` always prints `{}` on stdout.
+`agy` has no `SessionEnd` hook, so auto-registered entries are tidied with
+`amx reconcile` or `amx reg rm`.
+
+`amx transcripts agy <cwd>` queries
+`$ANTIGRAVITY_APP_DATA_DIR/conversation_summaries.db` (default
+`~/.gemini/antigravity-cli`) read-only for top-level conversations whose
+`workspace_uris` match `cwd`, returning existing
+`brain/<id>/.system_generated/logs/transcript.jsonl` files.
+
+`amx watch --once` prints the first non-ignored `changed writer=...` line
+and exits 0, so a manager without a streaming monitor tool can run it as a
+background command and re-arm on each wakeup.
+
 ## Startup observation
 
 `amx spawn` runs the command under tmux with `remain-on-exit`. A generic
@@ -390,6 +422,6 @@ explicitly correct the pane identity before saving it.
 ## Snapshots
 
 `amx snapshot` writes `--- window <w> pane <p> (<kind> <session-id>) ---`
-then the capture. Claude panes get a `--- input box: <class> ---` line:
-`ghost` is Claude's own placeholder guess, `draft` is text the user typed
+then the capture. Claude and agy panes get a `--- input box: <class> ---`
+line: `ghost` is the agent's placeholder, `draft` is text the user typed
 and didn't send. Never read box text as a message from the user.

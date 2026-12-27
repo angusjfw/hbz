@@ -1,6 +1,6 @@
 ---
 name: amx-worker
-description: Pause, shut down or wrap up this agent session from inside its tmux pane (Claude Code, pi or Codex), when amx tracks the session. Use when the user says "pause", "park it", "unpause" (pause mode); "shut down", "shutdown", "kill this one", "drop tmux" (shutdown mode, keeps the session for a later resume); or "wrap up", "complete", "close out", "finish" (wrap mode, final, with a journal entry). Takes the mode as its argument.
+description: Pause, shut down or wrap up this agent session from inside its tmux pane (Claude Code, pi, Codex or Antigravity CLI), when amx tracks the session. Use when the user says "pause", "park it", "unpause" (pause mode); "shut down", "shutdown", "kill this one", "drop tmux" (shutdown mode, keeps the session for a later resume); or "wrap up", "complete", "close out", "finish" (wrap mode, final, with a journal entry). Takes the mode as its argument.
 ---
 
 # amx worker
