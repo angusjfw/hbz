@@ -292,7 +292,7 @@ async fn ollama(who: &str, url: &str, key_env: Option<&str>, think: bool, model:
         });
     }
     let body: Value = response.json().await.map_err(|_| format!("{who} sent something unreadable"))?;
-    let text = body["message"]["content"].as_str().ok_or_else(|| format!("{who} sent something unreadable"))?;
+    let text = message_text(&body["message"]).ok_or_else(|| format!("{who} sent something unreadable"))?;
     let count = |name: &str| body[name].as_u64().unwrap_or(0);
     let cached = count("prompt_eval_cached_count");
     let usage = Usage {
@@ -345,7 +345,7 @@ async fn openai(
     if message["refusal"].as_str().is_some_and(|s| !s.is_empty()) {
         return Err("the model declined to answer".into());
     }
-    let text = message["content"].as_str().ok_or_else(|| format!("{who} sent something unreadable"))?;
+    let text = message_text(message).ok_or_else(|| format!("{who} sent something unreadable"))?;
     let u = &body["usage"];
     let cached = u["prompt_tokens_details"]["cached_tokens"]
         .as_u64()
@@ -358,7 +358,144 @@ async fn openai(
         output: u["completion_tokens"].as_u64().unwrap_or(0),
         usd: None,
     };
-    Ok((text.to_string(), usage, None))
+    Ok((text, usage, None))
+}
+
+/// Reads the reply text from an Ollama or OpenAI message. Some reasoning models
+/// emit native `tool_calls` with empty or prose `content` even when no `tools`
+/// schema was sent; translate recognized lookup calls into `{"need": [...]}`.
+fn message_text(message: &Value) -> Option<String> {
+    let content = message["content"].as_str();
+    if let Some(text) = content
+        && !text.trim().is_empty()
+        && crate::prompt::read(text).is_some()
+    {
+        return Some(text.to_string());
+    }
+    if let Some(needs) = tool_calls_to_needs(&message["tool_calls"]) {
+        return Some(json!({ "need": needs }).to_string());
+    }
+    content.map(str::to_string)
+}
+
+fn tool_calls_to_needs(calls: &Value) -> Option<Vec<Value>> {
+    let list = calls.as_array()?;
+    let mut needs = Vec::new();
+    for call in list {
+        let func = &call["function"];
+        let Some(name) = func["name"].as_str() else { continue };
+        let args = match &func["arguments"] {
+            Value::Object(_) => func["arguments"].clone(),
+            Value::String(s) => serde_json::from_str::<Value>(s).unwrap_or_else(|_| Value::String(s.clone())),
+            _ => Value::Null,
+        };
+        if let Some(need) = translate_tool_call(name, &args) {
+            needs.push(need);
+        }
+    }
+    (!needs.is_empty()).then_some(needs)
+}
+
+fn translate_tool_call(name: &str, args: &Value) -> Option<Value> {
+    let pick = |keys: &[&str]| -> Option<String> {
+        if let Some(s) = args.as_str() {
+            return (!s.trim().is_empty()).then(|| s.trim().to_string());
+        }
+        let map = args.as_object()?;
+        for k in keys {
+            if let Some(v) = map.get(*k) {
+                if let Some(s) = v.as_str()
+                    && !s.trim().is_empty()
+                {
+                    return Some(s.trim().to_string());
+                }
+                if let Some(n) = v.as_u64() {
+                    return Some(n.to_string());
+                }
+            }
+        }
+        None
+    };
+    let first_str = || -> Option<String> {
+        if let Some(s) = args.as_str() {
+            return (!s.trim().is_empty()).then(|| s.trim().to_string());
+        }
+        args.as_object()?.values().find_map(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    };
+
+    match name {
+        "read" => {
+            let path = pick(&["path", "file", "filename", "read"]).or_else(first_str)?;
+            let start = pick(&["start", "start_line", "from", "line"]);
+            let end = pick(&["end", "end_line", "to"]);
+            let range = pick(&["range", "lines"]);
+            let spec = if let Some(r) = range {
+                format!("{path}:{r}")
+            } else if let (Some(s), Some(e)) = (start.as_deref(), end.as_deref()) {
+                format!("{path}:{s}-{e}")
+            } else if let Some(s) = start {
+                format!("{path}:{s}")
+            } else {
+                path
+            };
+            Some(json!({ "read": spec }))
+        }
+        "grep" => {
+            let pattern = pick(&["pattern", "query", "regex", "search", "text", "grep"]).or_else(first_str)?;
+            let path = pick(&["path", "dir", "directory", "file"]);
+            match path {
+                Some(p) => Some(json!({ "grep": { "pattern": pattern, "path": p } })),
+                None => Some(json!({ "grep": pattern })),
+            }
+        }
+        "list" => {
+            let dir = pick(&["dir", "path", "directory", "list"]).or_else(first_str).unwrap_or_else(|| ".".into());
+            Some(json!({ "list": dir }))
+        }
+        "find" => {
+            let pattern = pick(&["pattern", "name", "glob", "find"]).or_else(first_str)?;
+            let dir = pick(&["dir", "path", "directory"]);
+            let spec = match dir {
+                Some(d) if !pattern.contains('/') => format!("{}/{}", d.trim_end_matches('/'), pattern),
+                _ => pattern,
+            };
+            Some(json!({ "find": spec }))
+        }
+        "history" => {
+            let query = pick(&["query", "words", "pattern", "search", "history"]).or_else(first_str)?;
+            Some(json!({ "history": query }))
+        }
+        "pane" => {
+            let target = pick(&["id", "pane", "target"]).or_else(first_str)?;
+            let query = pick(&["pattern", "query", "search"]);
+            let start = pick(&["start", "start_line", "from"]);
+            let end = pick(&["end", "end_line", "to"]);
+            let range = pick(&["range", "lines"]);
+            let spec = if let Some(q) = query {
+                let q = q.strip_prefix('/').unwrap_or(&q);
+                format!("{target} /{q}")
+            } else if let Some(r) = range {
+                format!("{target}:{r}")
+            } else if let (Some(s), Some(e)) = (start.as_deref(), end.as_deref()) {
+                format!("{target}:{s}-{e}")
+            } else if let Some(s) = start {
+                format!("{target}:{s}")
+            } else {
+                target
+            };
+            Some(json!({ "pane": spec }))
+        }
+        "man" => {
+            let cmd = pick(&["name", "command", "page", "man"]).or_else(first_str)?;
+            let about = pick(&["words", "query", "topic", "search", "section"]);
+            let spec = match about {
+                Some(w) => format!("{cmd} {w}"),
+                None => cmd,
+            };
+            Some(json!({ "man": spec }))
+        }
+        _ => None,
+    }
 }
 
 fn http_error(who: &str, status: u16) -> String {

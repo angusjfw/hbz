@@ -163,6 +163,39 @@ class Ollama(ProviderTest):
         self.assertEqual(home.suggest("git l"), ["ok", "git log"])
         self.assertTrue(server.requests[0][2]["think"])
 
+    def test_native_tool_calls_translate_to_lookups(self):
+        replies = iter([
+            {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "read", "arguments": {"path": "package.json"}}},
+                {"function": {"name": "grep", "arguments": {"pattern": "metrics", "path": "ops"}}},
+            ]}},
+            {"message": {"role": "assistant", "content": '{"commands": ["npm run dev"]}'}},
+        ])
+        class Multi(Server):
+            pass
+        server = self.server()
+        # Swap handler body per request by serving sequentially.
+        orig = server.http.RequestHandlerClass.do_POST
+        def seq(handler):
+            body_in = json.loads(handler.rfile.read(int(handler.headers["Content-Length"])))
+            server.requests.append((handler.path, {k.lower(): v for k, v in handler.headers.items()}, body_in))
+            data = json.dumps(next(replies)).encode()
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            handler.wfile.write(data)
+        server.http.RequestHandlerClass.do_POST = seq
+        home = self.ollama(server, "think = true", files={
+            "package.json": '{"scripts": {"dev": "vite"}}',
+            "ops/cfg.yaml": "metrics_port: 9412\n",
+        })
+        self.assertEqual(home.suggest("run this app"), ["ok", "npm run dev"])
+        self.assertEqual(len(server.requests), 2)
+        second_user = server.requests[1][2]["messages"][1]["content"]
+        self.assertIn("vite", second_user)
+        self.assertIn("metrics_port: 9412", second_user)
+
     def test_the_cloud_takes_a_key(self):
         server = self.server(body={"message": {"content": '{"commands": ["git log"]}'}})
         home = self.ollama(server, 'key_env = "TEST_KEY"', env={"TEST_KEY": "key-for-tests"})
@@ -232,6 +265,27 @@ class OpenAi(ProviderTest):
         home = self.openai(server)
         server.http.server_close()
         self.assertEqual(home.suggest("x"), ["err", "can't reach ds"])
+
+    def test_openai_tool_calls_with_json_string_arguments(self):
+        replies = iter([
+            self.reply("", tool_calls=[{"id": "c1", "type": "function",
+                                        "function": {"name": "read", "arguments": '{"path": "a.txt", "start": 2, "end": 3}'}}]),
+            self.reply('{"commands": ["echo two"]}'),
+        ])
+        server = self.server()
+        def seq(handler):
+            body_in = json.loads(handler.rfile.read(int(handler.headers["Content-Length"])))
+            server.requests.append((handler.path, {k.lower(): v for k, v in handler.headers.items()}, body_in))
+            data = json.dumps(next(replies)).encode()
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            handler.wfile.write(data)
+        server.http.RequestHandlerClass.do_POST = seq
+        home = self.openai(server, files={"a.txt": "one\ntwo\nthree\nfour\n"})
+        self.assertEqual(home.suggest("read it"), ["ok", "echo two"])
+        self.assertIn("2: two\n3: three", server.requests[1][2]["messages"][1]["content"])
 
 
 def alive(pid):
