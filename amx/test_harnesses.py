@@ -44,6 +44,82 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(self.cm.classify(args), "codex")
         self.assertEqual(self.cm.classify("codex-helper"), "cmd")
 
+    def test_agy_classification(self):
+        for args in ("agy", "/home/me/.local/bin/agy --model gemini-helium", f"agy --resume {SID}"):
+            self.assertEqual(self.cm.classify(args), "agy")
+        for args in ("agy-helper", "myagy", "python agy.py"):
+            self.assertEqual(self.cm.classify(args), "cmd")
+
+    def test_agy_launch_and_resume_lines(self):
+        line = self.cm.launch_line("agy", "", "gemini-helium", "low", "task", "/tmp/b f.md", ["--foo"])
+        self.assertEqual(line, "agy --model gemini-helium --effort low --foo -i \"$(cat '/tmp/b f.md')\"")
+        self.assertNotIn("--session-id", line)
+        self.assertNotIn("--name", line)
+        self.assertEqual(
+            shlex.split(self.cm.resume_line("agy", SID, "medium", "task", ["--foo"], model="gemini-4-neon")),
+            ["agy", "--model", "gemini-4-neon", "--effort", "medium", "--resume", SID, "--foo"],
+        )
+        self.assertEqual(shlex.split(self.cm.resume_line("agy", SID)), ["agy", "--resume", SID])
+
+    def test_argv_session_id_variants(self):
+        self.assertEqual(self.cm.argv_session_id(f"agy --resume {SID}"), SID)
+        self.assertEqual(self.cm.argv_session_id(f"agy --conversation={SID}"), SID)
+        self.assertEqual(self.cm.argv_session_id(f"agy --conversation {SID}"), SID)
+        self.assertEqual(self.cm.argv_session_id(f"agy -r {SID}"), SID)
+        self.assertEqual(self.cm.argv_session_id(f"agy -r={SID}"), SID)
+        self.assertIsNone(self.cm.argv_session_id("agy -r --model gemini-helium"))
+        self.assertIsNone(self.cm.argv_session_id("agy --foo-r bar"))
+
+    def test_agy_transcripts_filter_cwd_and_subagents(self):
+        agy_dir = self.root / "agy-data"
+        agy_dir.mkdir()
+        work_dir = self.root / "my repo"
+        work_dir.mkdir()
+        other_dir = self.root / "other"
+        other_dir.mkdir()
+        sub_id = "22222222-2222-3333-4444-555555555555"
+        missing_id = "33333333-2222-3333-4444-555555555555"
+        for cid in (SID, OTHER, sub_id):
+            p = agy_dir / "brain" / cid / ".system_generated/logs/transcript.jsonl"
+            p.parent.mkdir(parents=True)
+            p.write_text('{"step": 1}\n')
+        with contextlib.closing(sqlite3.connect(agy_dir / "conversation_summaries.db")) as db:
+            db.execute("CREATE TABLE conversation_summaries "
+                       "(conversation_id TEXT, workspace_uris TEXT, parent_conversation_id TEXT, non_top_level INTEGER)")
+            db.executemany("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)", [
+                (SID, json.dumps([work_dir.resolve().as_uri()]), "", 0),
+                (OTHER, json.dumps([other_dir.resolve().as_uri()]), "", 0),
+                (sub_id, json.dumps([work_dir.resolve().as_uri()]), SID, 1),
+                (missing_id, json.dumps([work_dir.resolve().as_uri()]), "", 0),
+            ])
+            db.commit()
+        with patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(agy_dir)}):
+            expected = agy_dir / "brain" / SID / ".system_generated/logs/transcript.jsonl"
+            self.assertEqual(self.cm.transcript_files("agy", str(work_dir)), [(expected, SID)])
+            self.assertEqual(self.cm.transcript_files("agy", str(work_dir) + "/"), [(expected, SID)])
+
+    def test_agy_store_sid_ignores_non_uuid_and_reads_argv(self):
+        self.cm.REGISTRY.parent.mkdir(parents=True)
+        self.cm.REGISTRY.write_text("# Sessions\n\n## task\nharness: agy\ntmux_session: task\n")
+        self.cm.pane_rows = lambda target=None: [dict(session="task", window=1, pane=0, pane_id="%1",
+            pane_pid=10, tty="t", cwd="/work", title="Antigravity CLI", managed_harness="agy")]
+        self.cm.ps_table = lambda: [(10, 1, "t", f"agy --conversation={SID}")]
+        self.cm.store_by_pane = lambda _: {"%1": ("unknown", "idle")}
+        pane = self.cm.inspect_panes("task")[0]
+        self.assertEqual((pane["session_id"], pane["id_source"]), (SID, "argv"))
+
+    def test_agy_identify_requires_uuid(self):
+        self.cm.REGISTRY.parent.mkdir(parents=True)
+        self.cm.REGISTRY.write_text("# Sessions\n\n## task\nharness: agy\ntmux_session: task\n")
+        self.cm.pane_rows = lambda target=None: [dict(session="task", window=1, pane=0, pane_id="%1",
+            pane_pid=10, tty="t", cwd="/work", title="", managed_harness="agy")]
+        self.cm.ps_table = lambda: [(10, 1, "t", "agy")]
+        self.cm.store_by_pane = lambda _: {}
+        self.cm.has_session = lambda _: True
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            self.cm.main(["identify", "task", "--pane", "%1", "--session-id", "not-a-uuid"])
+        self.assertIn("agy needs a full UUID", err.getvalue())
+
     def test_codex_launch_uses_native_flags(self):
         parts = shlex.split(self.cm.launch_line("codex", "", "example", "high", "task"))
         self.assertEqual(parts, ["codex", "-c", self.cm.CODEX_TITLE_CONFIG, "--model", "example",
@@ -105,7 +181,8 @@ class HarnessTests(unittest.TestCase):
         self.cm.check_memory_budget = lambda force: None
         for harness, extra, needed in (("claude", [], "--model and --effort"),
                                        ("pi", ["--model", "default"], "--effort"),
-                                       ("codex", ["--effort", "low"], "--model")):
+                                       ("codex", ["--effort", "low"], "--model"),
+                                       ("agy", ["--model", "gemini-helium"], "--effort")):
             with self.subTest(harness=harness), contextlib.redirect_stderr(io.StringIO()) as err, \
                     self.assertRaises(SystemExit) as error:
                 self.cm.main(["spawn", "--harness", harness, "--id", "task", "--cwd", str(self.root), *extra])
@@ -113,6 +190,14 @@ class HarnessTests(unittest.TestCase):
             self.assertIn(f"choose {needed} for this {harness} agent", err.getvalue())
             self.assertIn("`default`", err.getvalue())
         self.assertIn("opus", "\n".join(self.cm.model_guide("claude")))
+        agy_dir = self.root / "agy-cfg"
+        agy_dir.mkdir()
+        (agy_dir / "settings.json").write_text(json.dumps({"model": "Gemini Neon (High)"}))
+        with patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(agy_dir)}):
+            guide = "\n".join(self.cm.model_guide("agy"))
+            self.assertIn("gemini-helium", guide)
+            self.assertIn("gemini-4-neon", guide)
+            self.assertIn("Gemini Neon (High)", guide)
         self.cm.REGISTRY.parent.mkdir(parents=True, exist_ok=True)
         self.cm.REGISTRY.write_text("# Sessions\n\n## work\nharness: claude\ntmux_session: work\n")
         self.cm.has_session = lambda name: True
@@ -307,3 +392,30 @@ class TmuxHarnessTests(test_startup.IsolatedTmuxCase):
         self.cm.main(chosen(["spawn", "--into", "work", "--harness", "codex", "--label", "code"]))
         self.assertEqual([p["kind"] for p in self.cm.inspect_panes("work")], ["pi", "codex"])
         self.assertEqual(self.cm.worker_records(self.cm.Registry.load().entry("work"))[0]["harness"], "codex")
+
+    def test_agy_hook_spawn_shutdown_and_rebuild_replays_model_and_effort(self):
+        (self.bin / "tmux").symlink_to(self.tmux_bin)
+        amx_bin = shlex.quote(str(Path(self.cm.__file__).resolve()))
+        agy = self.bin / "agy"
+        agy.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" "$@" > "$AMX_STATE_DIR/argv-$TMUX_PANE"\n'
+            'case " $* " in *" --resume "*) ;; *)\n'
+            f'  printf \'{{"hookEventName":"SessionStart","conversationId":"{SID}","cwd":"%s"}}\' "$PWD" | {amx_bin} hook --harness agy >/dev/null\n'
+            ';; esac\n'
+            'exec sleep 60\n'
+        )
+        agy.chmod(0o755)
+        self.cm.main(["spawn", "--harness", "agy", "--id", "agytask", "--cwd", str(self.root),
+                      "--model", "gemini-helium", "--effort", "low"])
+        self.assertEqual(self.cm.Registry.load().entry("agytask").get("resumed_session_id"), SID)
+        self.cm.main(["shutdown", "agytask"])
+        rs_path = Path(self.cm.Registry.load().entry("agytask").get("resume_state"))
+        self.assertIn(f"command: agy --model gemini-helium --effort low --resume {SID}", rs_path.read_text())
+        self.cm.main(["rebuild", "agytask"])
+        pane = self.cm.inspect_panes("agytask")[0]
+        self.assertEqual((pane["kind"], pane["session_id"], pane["model"], pane["effort"]),
+                         ("agy", SID, "gemini-helium", "low"))
+        self.assertFalse(pane["dead"])
+        argv = (self.cm.STATE / f"argv-{pane['pane_id']}").read_text().splitlines()
+        self.assertEqual(argv, ["--model", "gemini-helium", "--effort", "low", "--resume", SID])

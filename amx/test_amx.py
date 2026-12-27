@@ -237,6 +237,40 @@ class LastWriterTests(unittest.TestCase):
         self.assertEqual(self.cm.read_last_writer(), "")
 
 
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.cm = load_cm(self.tmp)
+        (self.tmp / "sessions.md").write_text(SAMPLE)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_watch_once_skips_ignored_pane_and_exits_on_first_change(self):
+        import contextlib, io
+        out = io.StringIO()
+        def run_watch():
+            with contextlib.redirect_stdout(out):
+                self.cm.main(["watch", "--once", "--interval", "0.05", "--ignore-pane", "%1"])
+        t = threading.Thread(target=run_watch, daemon=True)
+        t.start()
+        time.sleep(0.1)
+        # Write from ignored pane: watch should keep waiting.
+        os.environ["TMUX_PANE"] = "%1"
+        try:
+            self.cm.main(["reg", "set", "alpha", "ticket=ENG-2"])
+            time.sleep(0.15)
+            self.assertTrue(t.is_alive())
+            # Write from another pane: watch prints and exits.
+            os.environ["TMUX_PANE"] = "%2"
+            self.cm.main(["reg", "set", "alpha", "ticket=ENG-3"])
+        finally:
+            os.environ.pop("TMUX_PANE", None)
+        t.join(2)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(out.getvalue().strip(), "changed writer=%2")
+
+
 class LockTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

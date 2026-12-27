@@ -2,7 +2,7 @@
 """amx: mechanics for agent sessions in tmux.
 
 Registry, tmux and transcript operations for managed sessions
-(Claude Code, pi, Codex or generic commands). Judgement stays with the
+(Claude Code, pi, Codex, Antigravity CLI or generic commands). Judgement stays with the
 calling agent; amx only reads, reports and executes. Stdlib only.
 
 Run `amx -h` or `amx <command> -h` for usage.
@@ -25,6 +25,7 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 STATE = Path(os.environ.get("AMX_STATE_DIR", Path.home() / ".local/state/amx"))
 OLD_STATE = Path(os.environ.get("AMX_OLD_STATE_DIR", Path.home() / ".local/state/claude-manager"))
@@ -417,7 +418,7 @@ def pane_rows(target=None):
     for line in r.stdout.splitlines():
         f = line.split("\t")
         rows.append(dict(session=f[0], window=int(f[1]), window_name=f[2], layout=f[3],
-                         pane=int(f[4]), pane_id=f[5], pane_pid=int(f[6]),
+                         pane=int(f[4]), pane_id=f[5], pane_pid=int(f[6]) if f[6] else 0,
                          tty=f[7].replace("/dev/", ""), cwd=f[8], title=f[9], dead=f[10] == "1",
                          exit_status=f[11], managed_harness=f[12], managed_id=f[13], agent_args=f[14],
                          managed_command=f[15], managed_label=f[16], launch_cwd=f[17],
@@ -439,7 +440,7 @@ def whoami_pane():
     panes = pane_rows()
     if tp and any(p["pane_id"] == tp for p in panes):
         return tp
-    by_pid = {p["pane_pid"]: p["pane_id"] for p in panes}
+    by_pid = {p["pane_pid"]: p["pane_id"] for p in panes if p["pane_pid"]}
     parents = {pid: ppid for pid, ppid, _, _ in ps_table()}
     pid = os.getpid()
     for _ in range(20):
@@ -459,6 +460,7 @@ AGENTS = {
     "claude": re.compile(r"(^|/)claude(-code)?( |$)|node\b.*(@anthropic-ai/claude-code/|[ /]claude(-code)?( |$))"),
     "pi": re.compile(r"^pi\s*$|^pi |(^|/)bin/pi( |$)|node\b.*pi-coding-agent"),
     "codex": re.compile(r"(^|/)codex( |$)|node\b.*(?:@openai/codex|/bin/codex)"),
+    "agy": re.compile(r"(^|/)agy( |$)"),
 }
 HARNESSES = (*AGENTS, "command")
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -485,7 +487,7 @@ def is_shell(args):
 
 
 def argv_session_id(args):
-    m = re.search(r"--(?:session-id|resume)[ =]([A-Za-z0-9._-]+)", args)
+    m = re.search(r"(?:--(?:session-id|resume|conversation)|(?:^|\s)-r)[ =]([A-Za-z0-9_][A-Za-z0-9._-]*)", args)
     return m.group(1) if m else None
 
 
@@ -512,6 +514,12 @@ def launch_line(harness, sid, model=None, effort=None, name=None, brief=None, ag
             parts += ["--model", model]
         if effort:
             parts += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
+    elif harness == "agy":
+        parts = ["agy"]
+        if model:
+            parts += ["--model", model]
+        if effort:
+            parts += ["--effort", effort]
     elif harness == "command":
         if not command:
             die("command sessions need --command")
@@ -525,11 +533,13 @@ def launch_line(harness, sid, model=None, effort=None, name=None, brief=None, ag
         # value (and drops it if the flag turns out to be boolean), so the brief needs --
         if harness == "pi":
             line += " --"
+        elif harness == "agy":
+            line += " -i"
         line += f' "$(cat {shlex.quote(str(brief))})"'
     return line
 
 
-def resume_line(harness, sid, effort=None, name=None, agent_args=()):
+def resume_line(harness, sid, effort=None, name=None, agent_args=(), model=None):
     if harness == "claude":
         # Claude doesn't restore --name on resume, and the name is its address
         parts = ["claude"] + (["--effort", effort] if effort else []) + ["--resume", sid]
@@ -542,6 +552,14 @@ def resume_line(harness, sid, effort=None, name=None, agent_args=()):
         parts = ["codex", "resume", sid, "-c", CODEX_TITLE_CONFIG]
         if effort:
             parts += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
+    elif harness == "agy":
+        # agy --resume falls back to settings.json for model and effort
+        parts = ["agy"]
+        if model:
+            parts += ["--model", model]
+        if effort:
+            parts += ["--effort", effort]
+        parts += ["--resume", sid]
     else:
         die(f"harness '{harness}' has no conversation resume adapter")
     return " ".join(shlex.quote(p) for p in [*parts, *agent_args])
@@ -584,6 +602,53 @@ def pi_header(path):
         return {}
 
 
+def agy_data_dir():
+    return Path(os.environ.get("ANTIGRAVITY_APP_DATA_DIR", Path.home() / ".gemini/antigravity-cli")).expanduser()
+
+
+def agy_settings():
+    p = agy_data_dir() / "settings.json"
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def agy_uri_matches_cwd(uri, targets):
+    if not isinstance(uri, str) or not uri.startswith("file://"):
+        return False
+    parsed = urlparse(uri)
+    if parsed.scheme != "file":
+        return False
+    path = unquote(parsed.path).rstrip("/") or "/"
+    if path in targets:
+        return True
+    try:
+        return str(Path(path).resolve()) in targets
+    except OSError:
+        return False
+
+
+def agy_is_subagent(sid):
+    root = os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID")
+    if root and root != sid:
+        return True
+    db_path = agy_data_dir() / "conversation_summaries.db"
+    if not db_path.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.2)) as db:
+            row = db.execute(
+                "SELECT non_top_level, parent_conversation_id FROM conversation_summaries WHERE conversation_id = ?",
+                (sid,),
+            ).fetchone()
+            if row and (row[0] or row[1]):
+                return True
+    except sqlite3.Error:
+        pass
+    return False
+
+
 def transcript_files(harness, cwd):
     """(path, session_id) pairs for transcripts recorded in cwd."""
     cwd = str(Path(cwd).expanduser())
@@ -606,6 +671,36 @@ def transcript_files(harness, cwd):
                 meta = header.get("payload", {}) if header.get("type") == "session_meta" else {}
                 if meta.get("cwd") == cwd and meta.get("id"):
                     out.append((p, meta["id"]))
+    elif harness == "agy":
+        data = agy_data_dir()
+        db_path = data / "conversation_summaries.db"
+        if db_path.is_file():
+            norm = cwd.rstrip("/") or "/"
+            targets = {norm}
+            try:
+                targets.add(str(Path(norm).resolve()))
+            except OSError:
+                pass
+            try:
+                with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.2)) as db:
+                    rows = db.execute(
+                        "SELECT conversation_id, workspace_uris FROM conversation_summaries "
+                        "WHERE (non_top_level IS NULL OR non_top_level = 0) "
+                        "AND (parent_conversation_id IS NULL OR parent_conversation_id = '')"
+                    )
+                    for cid, uris_json in rows:
+                        if not cid or not uris_json:
+                            continue
+                        try:
+                            uris = json.loads(uris_json)
+                        except ValueError:
+                            continue
+                        if isinstance(uris, list) and any(agy_uri_matches_cwd(u, targets) for u in uris):
+                            p = data / "brain" / cid / ".system_generated/logs/transcript.jsonl"
+                            if p.is_file():
+                                out.append((p, cid))
+            except sqlite3.Error:
+                pass
     return out
 
 
@@ -840,6 +935,8 @@ def inspect_panes(session, reg=None):
         primary_entry = entry if primary and entry and harness_of(entry) == kind else None
         if kind in AGENTS:
             store_sid = st.get(r["pane_id"], (None, None))[0] if kind != "codex" else None
+            if kind == "agy" and store_sid and not UUID_RE.fullmatch(store_sid):
+                store_sid = None
             known_sid = (r.get("managed_id", "") if not conflict else "") or (primary_entry.get("resumed_session_id") if primary_entry else None)
             if kind == "codex" and not known_sid:
                 prefix = codex_title_prefix(r.get("title", ""))
@@ -859,7 +956,7 @@ def inspect_panes(session, reg=None):
                 sid, src = store_sid, "registry"
             elif store_sid:
                 sid, src = store_sid, "store"
-            elif kind in ("claude", "pi") and argv_session_id(fg):
+            elif kind in ("claude", "pi", "agy") and argv_session_id(fg):
                 sid = argv_session_id(fg)
                 src = "registry" if (kind, sid) in workers else "argv"
             elif kind == "codex" and (match := re.search(r"\bcodex\s+resume\s+(" + UUID_RE.pattern + r")\b", fg)):
@@ -1009,7 +1106,7 @@ def cmd_resume_line(a):
     if info["harness"] not in AGENTS or not info["session_id"]:
         die(f"{info['pane_id']} has no conversation to resume")
     name = info["name"] if info["entry"] and info["name"] != info["pane_id"] else None
-    print(resume_line(info["harness"], info["session_id"], info["effort"], name, info["agent_args"]))
+    print(resume_line(info["harness"], info["session_id"], info["effort"], name, info["agent_args"], model=info["model"]))
 
 
 def cmd_whoami(a):
@@ -1083,6 +1180,133 @@ def insert_mode(text):
     return any(INSERT_MARK.search(line.rstrip()) for line in text.rstrip().splitlines()[-8:])
 
 
+SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
+
+
+def _plain(row):
+    return SGR_RE.sub("", row)
+
+
+def _is_rule(rows, i):
+    if not 0 <= i < len(rows):
+        return False
+    p = _plain(rows[i]).rstrip()
+    n = p.count("─")
+    return n > 5 and n >= 0.5 * len(p)
+
+
+def _sgr_step(params, dim, fg):
+    parts = params.split(";")
+    i = 0
+    while i < len(parts):
+        code = parts[i]
+        if code in ("", "0"):
+            dim, fg = False, None
+        elif code == "2":
+            dim = True
+        elif code == "22":
+            dim = False
+        elif code == "39":
+            fg = None
+        elif code == "38":
+            if i + 2 < len(parts) and parts[i + 1] == "5":
+                fg = f"38;5;{parts[i + 2]}"
+                i += 2
+            elif i + 4 < len(parts) and parts[i + 1] == "2":
+                fg = f"38;2;{parts[i + 2]};{parts[i + 3]};{parts[i + 4]}"
+                i += 4
+        elif code.isdigit() and (30 <= int(code) <= 37 or 90 <= int(code) <= 97):
+            fg = code
+        i += 1
+    return dim, fg
+
+
+def _iter_sgr(row):
+    dim, fg, pos = False, None, 0
+    for m in SGR_RE.finditer(row):
+        if m.start() > pos:
+            yield row[pos:m.start()], dim, fg
+        dim, fg = _sgr_step(m.group(1), dim, fg)
+        pos = m.end()
+    if pos < len(row):
+        yield row[pos:], dim, fg
+
+
+def agy_box_detail(text):
+    """Classify an Antigravity CLI screen capture (-e) into (state, text)."""
+    rows = text.split("\n")
+    start = end = None
+    for i in range(len(rows) - 1, -1, -1):
+        p = _plain(rows[i]).strip()
+        if not (p == ">" or p.startswith("> ")):
+            continue
+        if not _is_rule(rows, i - 1):
+            continue
+        closing = next((j for j in range(i + 1, len(rows)) if _is_rule(rows, j)), None)
+        if closing is None:
+            continue
+        if sum(1 for r in rows[closing + 1:] if _plain(r).strip()) > 5:
+            continue
+        start, end = i, closing
+        break
+    if start is None:
+        return "no-box", ""
+
+    muted_fgs = {fg for chunk, _, fg in _iter_sgr(rows[start - 1]) if fg and "─" in chunk}
+    if end + 1 < len(rows) and "? for shortcuts" in _plain(rows[end + 1]):
+        for chunk, _, fg in _iter_sgr(rows[end + 1]):
+            if fg and ("? for shortcuts" in chunk or "shortcuts" in chunk):
+                muted_fgs.add(fg)
+
+    all_parts, outside_parts = [], []
+    marker_done = space_done = False
+    for chunk, dim, fg in _iter_sgr(rows[start]):
+        if not marker_done:
+            idx = chunk.find(">")
+            if idx == -1:
+                continue
+            chunk = chunk[idx + 1:]
+            marker_done = True
+        if marker_done and not space_done and chunk:
+            if chunk.startswith(" "):
+                chunk = chunk[1:]
+            space_done = True
+        if not chunk:
+            continue
+        all_parts.append(chunk)
+        if not dim and fg not in muted_fgs:
+            outside_parts.append(chunk)
+
+    for row in rows[start + 1:end]:
+        all_parts.append("\n")
+        for chunk, dim, fg in _iter_sgr(row):
+            all_parts.append(chunk)
+            if not dim and fg not in muted_fgs:
+                outside_parts.append(chunk)
+
+    all_text = " ".join("".join(all_parts).split())
+    outside = "".join("".join(outside_parts).split())
+    if not all_text:
+        return "empty", ""
+    if not outside:
+        return "ghost", all_text
+    return "draft", all_text
+
+
+def agy_box_from_screen(text):
+    return agy_box_detail(text)[0]
+
+
+def agy_box(pane_id):
+    height = tmux("display-message", "-p", "-t", pane_id, "#{pane_height}", check=False).stdout.strip()
+    if not height.isdigit():
+        return "no-box", ""
+    cap = tmux("capture-pane", "-p", "-e", "-t", pane_id, "-S", "0", "-E", str(int(height) - 1), check=False).stdout
+    if not cap:
+        return "no-box", ""
+    return agy_box_detail(cap)
+
+
 def box_state(target):
     """'empty', 'ghost', 'draft' or 'no-box'; None where no reader exists."""
     h, pane_id = target["harness"], target["pane_id"]
@@ -1091,6 +1315,8 @@ def box_state(target):
         return state if state in BOX_STATES else None
     if h == "pi":
         return pi_box(screen(pane_id))
+    if h == "agy":
+        return agy_box(pane_id)[0]
     return None
 
 
@@ -1248,6 +1474,10 @@ def snapshot_session(session, out, lines):
         if p["kind"] == "claude" and INPUT_BOX.exists():
             box = run([str(INPUT_BOX), t], check=False).stdout.strip() or "unknown"
             chunks.append(f"--- input box: {box} ---")
+        elif p["kind"] == "agy":
+            state, text = agy_box(t)
+            box = f"{state}\t{text}" if text else state
+            chunks.append(f"--- input box: {box} ---")
         chunks.append("")
     out.write_text("\n".join(chunks) + "\n")
     return panes
@@ -1288,7 +1518,7 @@ def write_resume_state(session, out, reg=None):
                     lines.append("command: ")
                 else:
                     nm = name if p["primary"] else (f"{name}-{p['label']}" if p["label"] else None)
-                    lines.append(f"command: {resume_line(p['kind'], p['session_id'], p.get('effort'), nm, args)}")
+                    lines.append(f"command: {resume_line(p['kind'], p['session_id'], p.get('effort'), nm, args, model=p.get('model'))}")
                     lines.append(f"session_id: {p['session_id']}")
                 lines.append(f"harness: {p['kind']}")
                 for key in ("model", "effort"):
@@ -1368,10 +1598,10 @@ def user_shell():
 # Harnesses whose hooks report to agent-status. The wrapper lists the session
 # before they launch, since a folder-trust dialog holds back every hook, and
 # takes the listing back if the agent exits before any hook reported.
-REPORTING = ("claude", "pi")
+REPORTING = ("claude", "pi", "agy")
 AGENT_STATUS_START = "command -v agent-status >/dev/null 2>&1 && agent-status start 2>/dev/null\n"
 AGENT_STATUS_UNSTART = "command -v agent-status >/dev/null 2>&1 && agent-status unstart 2>/dev/null\n"
-AGENT_WRAPPER = """l=$AMX_LAUNCH; unset AMX_LAUNCH
+AGENT_WRAPPER = """l=$AMX_LAUNCH; unset AMX_LAUNCH ANTIGRAVITY_ROOT_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID ANTIGRAVITY_AGENT
 {start}eval "$l"; s=$?
 {unstart}[ "$({tmux} show-options -pqv -t "$TMUX_PANE" @amx_started 2>/dev/null)" = 1 ] || exit "$s"
 [ "$s" -eq 0 ] || echo "agent exited with status $s"
@@ -1390,7 +1620,8 @@ def start_pane(pane_id, cwd, line, harness, sid, agent_args=(), command="", labe
                        ("started", "")):
         tmux("set-option", "-p", "-t", pane_id, f"@amx_{key}", value)
     env = ["-e", f"AMX_STATE_DIR={STATE}", "-e", f"PATH={os.environ.get('PATH', os.defpath)}"]
-    for key in ("AMX_AGENT_STATUS_DIR", "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "CODEX_HOME", "CODEX_SQLITE_HOME"):
+    for key in ("AMX_AGENT_STATUS_DIR", "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR",
+                "CODEX_HOME", "CODEX_SQLITE_HOME", "ANTIGRAVITY_APP_DATA_DIR"):
         if key in os.environ:
             env += ["-e", f"{key}={os.environ[key]}"]
     run = f"exec {line}"
@@ -1560,6 +1791,13 @@ def model_guide(harness):
                 "  when the user named that model. Don't rank models against the task",
                 "--effort (thinking level): off, minimal, low, medium, high, xhigh, max, sized to the work;"
                 f" default is {s.get('defaultThinkingLevel') or 'unset'}"]
+    if harness == "agy":
+        s = agy_settings()
+        return [f"--model: gemini-helium (mechanical, small, clear scope), gemini-4-neon (engineering,",
+                "  design, debugging, non-trivial review; the pick when unsure), or `default`",
+                f"  ({s.get('model') or 'unset'})",
+                "--effort: low (small), medium (moderate), high, xhigh or max (large, ambiguous, hard)",
+                "thin signal: gemini-4-neon, medium"]
     return ["--model: Codex's own (default) unless the user chose one",
             "--effort: a model_reasoning_effort level the model supports, sized to the work"]
 
@@ -1637,7 +1875,7 @@ def cmd_spawn(a):
                model=a.model, effort=a.effort, primary=True)
     print(f"session={a.id}\npane={pane_id}\nharness={a.harness}")
     report_start(pane_id, a.timeout)
-    if a.harness == "codex":
+    if a.harness in ("codex", "agy"):
         sid = record_pane_ids(a.id).get(pane_id, "")
     if a.harness in AGENTS:
         print(f"session_id={sid or 'unknown'}")
@@ -1699,7 +1937,7 @@ def spawn_into(a):
                model=a.model, effort=a.effort)
     print(f"pane={pane_id}\nname={name}\nharness={harness}")
     report_start(pane_id, a.timeout)
-    if harness == "codex":
+    if harness in ("codex", "agy"):
         sid = record_pane_ids(entry.name).get(pane_id, "")
     if harness in AGENTS:
         print(f"session_id={sid or 'unknown'}")
@@ -1779,9 +2017,9 @@ def rebuild_entry(a):
                         problems.append(f"pi session {sid} not found under {pi_session_root() / pi_slug(cwd)} "
                                         f"with header cwd {cwd}; `pi --session-id` would start a blank session")
                     cmd = resume_line("pi", sid, agent_args=args)
-                elif h in ("claude", "codex"):
+                elif h in ("claude", "codex", "agy"):
                     nm = entry.name if primary else (f"{entry.name}-{p['label']}" if p.get("label") else None)
-                    cmd = resume_line(h, sid, effort, nm, args)
+                    cmd = resume_line(h, sid, effort, nm, args, model=model)
                 else:
                     problems.append(f"window {w['index']} pane {p['index']}: no resume adapter for {h}")
             panes.append((dict(p, harness=h, agent_args=json.dumps(args), effort=effort,
@@ -1958,7 +2196,7 @@ def cmd_identify(a):
             die(f"{a.pane} is not an agent pane in {a.id}")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", a.session_id):
             die("invalid session ID")
-        if pane["kind"] in ("claude", "codex") and not UUID_RE.fullmatch(a.session_id):
+        if pane["kind"] in ("claude", "codex", "agy") and not UUID_RE.fullmatch(a.session_id):
             die(f"{pane['kind']} needs a full UUID")
         if any(p["pane_id"] != a.pane and (p["kind"], p["session_id"]) == (pane["kind"], a.session_id) for p in panes):
             die("this conversation ID is already bound to another pane")
@@ -2336,20 +2574,27 @@ def cmd_hook(a):
                 f.write(f"{now_str()} {a.harness} {type(e).__name__}: {e}\n")
         except OSError:
             pass
+    finally:
+        if a.harness == "agy":
+            print("{}")
     sys.exit(0)
 
 
 def handle_hook(harness, ev):
-    event = {"SessionStart": "start", "SessionEnd": "end"}.get(ev.get("hook_event_name"))
+    event = {"SessionStart": "start", "SessionEnd": "end"}.get(
+        ev.get("hook_event_name") or ev.get("hookEventName")
+    )
     if not event:
         return
-    sid = ev.get("session_id")
+    sid = ev.get("session_id") or ev.get("conversationId")
     cwd = ev.get("cwd") or os.getcwd()
     pane = os.environ.get("TMUX_PANE") if os.environ.get("TMUX") else None
     rows = pane_rows() if pane else []
     row = next((r for r in rows if r["pane_id"] == pane), None)
     session = row["session"] if row else None
     nested = bool(row) and not sole_agent(row["pane_pid"])
+    if harness == "agy" and not nested and sid:
+        nested = agy_is_subagent(sid)
     rec = {"event": event, "harness": harness, "session_id": sid, "cwd": cwd, "tmux_session": session,
            "pane": pane, "branch": git_branch(cwd), "source": ev.get("source") or ev.get("reason")}
     if nested:
@@ -2623,6 +2868,8 @@ def cmd_watch(a):
             if a.ignore_pane and writer == a.ignore_pane:
                 continue
             print(f"changed writer={writer or '?'}", flush=True)
+            if a.once:
+                return
 
 
 # ---------------------------------------------------------------- main
@@ -2704,7 +2951,7 @@ def main(argv=None):
     p.add_argument("--id")
     p.add_argument("--cwd")
     p.add_argument("--model", help="required for agents; `default` uses the harness's configured default")
-    p.add_argument("--effort", help="required for agents; Claude --effort, pi --thinking, or Codex "
+    p.add_argument("--effort", help="required for agents; Claude/agy --effort, pi --thinking, or Codex "
                                     "model_reasoning_effort; `default` as for --model")
     p.add_argument("--agent-arg", action="append", default=[], metavar="ARG",
                    help="extra agent argument, repeatable; e.g. --agent-arg=--session-control (pi extension required)")
@@ -2799,9 +3046,10 @@ def main(argv=None):
     p.add_argument("--harness")
     p.set_defaults(fn=cmd_reconcile)
 
-    p = sub.add_parser("watch", help="print a line whenever the registry changes (run under Monitor)")
+    p = sub.add_parser("watch", help="print a line whenever the registry changes (run under Monitor, or --once in background)")
     p.add_argument("--interval", type=float, default=1.0)
     p.add_argument("--ignore-pane", help="skip changes written from this pane (your own)")
+    p.add_argument("--once", action="store_true", help="exit 0 after printing the first change")
     p.set_defaults(fn=cmd_watch)
 
     a = ap.parse_args(argv)

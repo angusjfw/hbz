@@ -179,9 +179,57 @@ class MixedIdentityTests(unittest.TestCase):
                 self.cm.main(["resume-line", target])
             lines.append(out.getvalue().strip())
         self.assertEqual(lines, ["claude --effort high --resume lead --name work", f"pi --session-id {SID}"])
+        self.rows[1].update(managed_harness="agy", managed_model="gemini-helium", managed_effort="low")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.cm.main(["resume-line", "%2"])
+        self.assertEqual(out.getvalue().strip(), f"agy --model gemini-helium --effort low --resume {SID}")
         self.rows[1]["managed_harness"] = "command"
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.cm.main(["resume-line", "%2"])
+
+    def test_agy_hook_camel_case_stdout_and_subagent_guard(self):
+        import sqlite3
+        agy_dir = Path(self.tmp.name) / "agy-data"
+        agy_dir.mkdir()
+        sub_id = "22222222-2222-3333-4444-555555555555"
+        with contextlib.closing(sqlite3.connect(agy_dir / "conversation_summaries.db")) as db:
+            db.execute("CREATE TABLE conversation_summaries "
+                       "(conversation_id TEXT, workspace_uris TEXT, parent_conversation_id TEXT, non_top_level INTEGER)")
+            db.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)", (sub_id, "[]", SID, 1))
+            db.commit()
+        self.rows[1].update(managed_harness="agy", managed_id="", managed_label="agyw")
+        # Root conversation matches: records worker and prints {}
+        payload = json.dumps({"hookEventName": "SessionStart", "conversationId": SID, "cwd": self.tmp.name})
+        with patch.dict(os.environ, {"TMUX": "test", "TMUX_PANE": "%2",
+                                     "ANTIGRAVITY_APP_DATA_DIR": str(agy_dir),
+                                     "ANTIGRAVITY_ROOT_CONVERSATION_ID": SID}), \
+                patch("sys.stdin", io.StringIO(payload)), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                self.assertRaises(SystemExit) as code:
+            self.cm.main(["hook", "--harness", "agy"])
+        self.assertEqual(code.exception.code, 0)
+        self.assertEqual(out.getvalue().strip(), "{}")
+        self.assertEqual(self.workers()[0]["harness"], "agy")
+        self.assertEqual(self.workers()[0]["session_id"], SID)
+        # Subagent via ANTIGRAVITY_ROOT_CONVERSATION_ID mismatch: ignored
+        other_sub = "33333333-2222-3333-4444-555555555555"
+        with patch.dict(os.environ, {"TMUX": "test", "TMUX_PANE": "%2",
+                                     "ANTIGRAVITY_APP_DATA_DIR": str(agy_dir),
+                                     "ANTIGRAVITY_ROOT_CONVERSATION_ID": SID}):
+            self.cm.handle_hook("agy", {"hookEventName": "SessionStart", "conversationId": other_sub, "cwd": self.tmp.name})
+        self.assertEqual([w["session_id"] for w in self.workers()], [SID])
+        # Subagent via conversation_summaries.db non_top_level: ignored even without env var
+        with patch.dict(os.environ, {"TMUX": "test", "TMUX_PANE": "%2",
+                                     "ANTIGRAVITY_APP_DATA_DIR": str(agy_dir)}, clear=False):
+            os.environ.pop("ANTIGRAVITY_ROOT_CONVERSATION_ID", None)
+            self.cm.handle_hook("agy", {"hookEventName": "SessionStart", "conversationId": sub_id, "cwd": self.tmp.name})
+        self.assertEqual([w["session_id"] for w in self.workers()], [SID])
+        # Malformed JSON still prints {} and exits 0
+        with patch("sys.stdin", io.StringIO("not json")), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                self.assertRaises(SystemExit) as code:
+            self.cm.main(["hook", "--harness", "agy"])
+        self.assertEqual((code.exception.code, out.getvalue().strip()), (0, "{}"))
 
     def test_primary_harness_change_keeps_legacy_worker_namespace(self):
         self.cm.REGISTRY.write_text(self.cm.REGISTRY.read_text() + "worker: old cwd=/work\n")
@@ -375,11 +423,23 @@ class MixedTmuxTests(IsolatedTmuxCase):
         observe = self.cm.wait_for_start
         self.cm.wait_for_start = lambda pane, timeout: observe(pane, timeout, settle=0.1)
         self.cm.my_pane_quiet = lambda: None  # test runner is outside this isolated server
+        (self.bin / "tmux").symlink_to(self.tmux_bin)
+        amx_bin = shlex.quote(str(Path(self.cm.__file__).resolve()))
         for harness in self.cm.AGENTS:
             script = self.bin / harness
-            title = ("if [ \"$1\" = resume ]; then sid=$2; else sid=$(printf '11111111-2222-3333-4444-%012d' $$); fi\n"
-                     "printf '\\033]0;%s\\007' \"$sid\"\n") if harness == "codex" else ""
-            script.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$AMX_STATE_DIR/argv-$TMUX_PANE\"\n" + title + "exec sleep 120\n")
+            if harness == "codex":
+                extra = ("if [ \"$1\" = resume ]; then sid=$2; else sid=$(printf '11111111-2222-3333-4444-%012d' $$); fi\n"
+                         "printf '\\033]0;%s\\007' \"$sid\"\n")
+            elif harness == "agy":
+                extra = (
+                    'case " $* " in *" --resume "*) ;; *)\n'
+                    '  sid=$(printf \'22222222-2222-3333-4444-%012d\' $$)\n'
+                    f'  printf \'{{"hookEventName":"SessionStart","conversationId":"%s","cwd":"%s"}}\' "$sid" "$PWD" | {amx_bin} hook --harness agy >/dev/null\n'
+                    ';; esac\n'
+                )
+            else:
+                extra = ""
+            script.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$AMX_STATE_DIR/argv-$TMUX_PANE\"\n" + extra + "exec sleep 120\n")
             script.chmod(0o755)
         self.sessions = self.root / "sessions"
         env = patch.dict(os.environ, {"PI_CODING_AGENT_SESSION_DIR": str(self.sessions)})
@@ -407,15 +467,15 @@ class MixedTmuxTests(IsolatedTmuxCase):
                         break
                     time.sleep(0.1)
                 self.cm.record_pane_ids(lead)  # running need not mean native identity was ready
-                self.assertEqual([p["kind"] for p in panes], [lead, "claude", "pi", "codex", "cmd"])
+                self.assertEqual([p["kind"] for p in panes], [lead, *self.cm.AGENTS, "cmd"])
                 self.assertEqual([w["harness"] for w in self.cm.worker_records(self.cm.Registry.load().entry(lead))],
-                                 ["claude", "pi", "codex"])
+                                 list(self.cm.AGENTS))
                 self.assertTrue(all(p["session"] == lead for p in panes))
                 self.assertEqual(sum(p["primary"] for p in panes), 1)
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.cm.main(["reconcile"])
                 self.assertEqual(out.getvalue().strip(), "ok")
-        self.assertEqual(set(self.cm.list_sessions()), {"anchor", "claude", "pi", "codex"})
+        self.assertEqual(set(self.cm.list_sessions()), {"anchor", *self.cm.AGENTS})
 
     def test_mixed_snapshot_rebuild_keeps_ids_settings_roles_and_commands(self):
         self.spawn("--model", "lead-model")

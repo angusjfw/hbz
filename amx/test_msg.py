@@ -37,13 +37,18 @@ class RouteTests(unittest.TestCase):
         return str(cm.exception)
 
     def test_cross_harness_routes(self):
-        claude, pi, codex = pane("claude", "c", "%1"), pane("pi"), pane("codex")
+        claude, pi, codex, agy = pane("claude", "c", "%1"), pane("pi"), pane("codex"), pane("agy", "a", "%4")
         self.assertEqual(self.route(claude, pi, live=True), "socket")
         self.assertEqual(self.route(claude, pi), "pane")
         self.assertEqual(self.route(pi, claude), "pane")
         self.assertEqual(self.route(codex, pane("pi", pane_id="%3"), live=True), "socket")
         self.assertEqual(self.route(claude, codex), "pane")
         self.assertEqual(self.route(pane("codex", pane_id="%9"), codex), "pane")
+        self.assertEqual(self.route(agy, pane("agy", "a2", "%5")), "pane")
+        self.assertEqual(self.route(agy, pi, live=True), "socket")
+        self.assertEqual(self.route(agy, pi), "pane")
+        self.assertEqual(self.route(agy, claude), "pane")
+        self.assertEqual(self.route(claude, agy), "pane")
         self.assertEqual(self.route(None, pane("claude")), "pane")
 
     def test_native_pairs_are_refused_with_the_tool(self):
@@ -203,6 +208,34 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(self.cm.pi_box(PI_EMPTY), "empty")
         self.assertEqual(self.cm.pi_box(PI_DRAFT), "draft")
         self.assertEqual(self.cm.pi_box("a dialog\nno editor here\n"), "no-box")
+
+    def test_agy_box_from_screen(self):
+        top = f"\x1b[38;2;183;177;156m{RULE}\x1b[39m"
+        bot = f"\x1b[38;2;183;177;156m{RULE} ctx \x1b[38;2;153;153;87m0%\x1b[38;2;183;177;156m ──"
+        status = "\x1b[1m-- INSERT --\x1b[0m \x1b[38;2;183;177;156m? for shortcuts\x1b[39m"
+        empty = f"{top}\n\x1b[38;2;3;0;147m>\x1b[39m\n{bot}\n{status}\n"
+        ghost = f"{top}\n\x1b[38;2;3;0;147m>\x1b[39m \x1b[38;2;183;177;156mAuto mode: edits & safe commands\x1b[39m\n{bot}\n{status}\n"
+        ghost_distinct_dim = (
+            f"\x1b[38;2;100;100;100m{RULE}\x1b[39m\n"
+            f"\x1b[38;2;3;0;147m>\x1b[39m \x1b[38;2;140;140;140mAuto mode: placeholder\x1b[39m\n"
+            f"{bot}\n"
+            f"\x1b[1m-- INSERT --\x1b[0m \x1b[38;2;140;140;140m? for shortcuts\x1b[39m\n"
+        )
+        ghost_dim_sgr = f"{top}\n\x1b[38;2;3;0;147m>\x1b[39m \x1b[2mplaceholder\x1b[0m\n{bot}\n{status}\n"
+        draft = f"{top}\n\x1b[38;2;3;0;147m>\x1b[39m hello world\n{bot}\n{status}\n"
+        multi = f"{top}\n\x1b[38;2;3;0;147m>\x1b[39m first\n  second\n{bot}\n{status}\n"
+        trust = "Do you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n"
+        buried = f"{draft}\nline1\nline2\nline3\nline4\nline5\nline6\n"
+        self.assertEqual(self.cm.agy_box_from_screen(empty), "empty")
+        self.assertEqual(self.cm.agy_box_from_screen(ghost), "ghost")
+        self.assertEqual(self.cm.agy_box_from_screen(ghost_distinct_dim), "ghost")
+        self.assertEqual(self.cm.agy_box_from_screen(ghost_dim_sgr), "ghost")
+        self.assertEqual(self.cm.agy_box_detail(draft), ("draft", "hello world"))
+        self.assertEqual(self.cm.agy_box_detail(multi), ("draft", "first second"))
+        self.assertEqual(self.cm.agy_box_from_screen(trust), "no-box")
+        self.assertEqual(self.cm.agy_box_from_screen(""), "no-box")
+        self.assertEqual(self.cm.agy_box_from_screen(buried), "no-box")
+        self.assertTrue(self.cm.insert_mode(empty))
 
     def test_insert_mode(self):
         self.assertTrue(self.cm.insert_mode(CLAUDE_INSERT))
