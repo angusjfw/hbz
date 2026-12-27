@@ -16,8 +16,13 @@ WIDTH, HEIGHT, PAD = 8.4, 19, 16
 PAPER, INK = "#FFFFF0", "#424242"  # theme/palette
 COLOURS = {"31": "#B85C57", "32": "#57864E", "33": "#8F7634", "34": "#2A8DC5", "35": "#8888C7", "36": "#6AA7A8",
            "37": "#999957", "90": "#999957"}
-FILES = {"package.json": '{\n  "name": "sample-shop",\n  "scripts": { "dev": "vite --port 3000" }\n}\n',
-         "src/basket.ts": "export const basket = []\n", "README.md": "# Sample shop\n"}
+FILES = {
+    "package.json": '{\n  "name": "sample-shop",\n  "scripts": { "dev": "vite --port 3000" }\n}\n',
+    "package-lock.json": '{\n  "name": "sample-shop",\n  "lockfileVersion": 3\n}\n' + (" " * 12000) + "\n",
+    "docker-compose.yml": "services:\n  db:\n    image: postgres:16\n",
+    "src/basket.ts": "export const basket = []\n",
+    "README.md": "# Sample shop\n\nStart locally:\n\n```sh\ndocker compose up -d && npm run dev\n```\n",
+}
 
 
 def record(sh, frames):
@@ -46,17 +51,22 @@ def record(sh, frames):
         sh.press(key)
         watch(then)
 
+    def pause(seconds):
+        nonlocal caption
+        caption = ""
+        watch(seconds)
+
     watch(0.6)
+    write("du ")
+    press("toggle", "Ctrl-G", 1.8)
+    press("tab", "Tab", 1.1)
+    press("enter", "Enter", 1.8)
     write("run this app")
-    press("toggle", "Ctrl-G", 2.6)
-    press("tab", "Tab", 1.4)
-    press("C-u", "", 0.4)
-    write("biggest files here")
-    watch(2.2)
-    press("up", "Up", 1.6)
-    press("down", "Down", 1.2)
-    press("tab", "Tab", 1.2)
-    press("enter", "Enter", 2.5)
+    press("toggle", "Ctrl-G", 1.8)
+    press("up", "Up", 1.4)
+    pause(0.3)
+    press("up", "Up", 2.6)
+    press("tab", "Tab", 2.2)
     return time.time() - start
 
 
@@ -106,12 +116,20 @@ def svg(frames, length):
 
 
 def main():
-    sh = Shell(width=COLUMNS, fake=False, files=FILES, work="sample-shop")
+    sh = Shell(
+        width=COLUMNS,
+        fake=False,
+        files=FILES,
+        work="sample-shop",
+        config=dict(deep="fake/deep", context='directories = "allow"\nother_panes = "deny"\nglobal_history = "allow"'),
+    )
     try:
-        sh.config(context='directories = "allow"\nother_panes = "deny"\nglobal_history = "allow"')
-        sh.model(("read package.json.*The line now:\nrun this", {"commands": ["npm run dev"]}),
-                 ("The line now:\nrun this", {"need": [{"read": "package.json"}]}),
-                 ("The line now:\nbiggest", {"commands": ["du -ah . | sort -rh | head -5", "find . -type f -size +1M"]}))
+        sh.model(("The line now:\ndu ", {"commands": ["du -ah . | sort -rh | head -3"]}),
+                 ("read README.md.*wants different ones.*The line now:\nrun this",
+                  {"commands": ["docker compose up -d && npm run dev"]}),
+                 ("wants different ones.*The line now:\nrun this",
+                  {"need": [{"read": "README.md"}]}),
+                 ("The line now:\nrun this", {"commands": ["npm run dev", "npm start"]}))
         (sh.fake / "slow").write_text("0.45")
         frames = []
         length = record(sh, frames)
