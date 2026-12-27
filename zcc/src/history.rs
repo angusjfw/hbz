@@ -93,6 +93,11 @@ pub fn words(text: &str) -> HashSet<String> {
 /// that starts the way the query does comes first, then by how many of its words
 /// match, then the most recent.
 pub fn search(entries: &[String], query: &str, max: usize) -> Vec<String> {
+    search_with_total(entries, query, max).0
+}
+
+/// Like [`search`], and also returns the total number of unique matches.
+pub fn search_with_total(entries: &[String], query: &str, max: usize) -> (Vec<String>, usize) {
     let wanted = words(query);
     let start = query.trim();
     let mut scored: Vec<(usize, usize, &String)> = entries
@@ -108,7 +113,9 @@ pub fn search(entries: &[String], query: &str, max: usize) -> Vec<String> {
         .collect();
     scored.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
     let mut seen = HashSet::new();
-    scored.into_iter().map(|(_, _, e)| e).filter(|e| seen.insert(e.as_str())).take(max).cloned().collect()
+    let unique: Vec<&String> = scored.into_iter().map(|(_, _, e)| e).filter(|e| seen.insert(e.as_str())).collect();
+    let total = unique.len();
+    (unique.into_iter().take(max).cloned().collect(), total)
 }
 
 /// A line the assistant was used for.

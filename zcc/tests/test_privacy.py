@@ -108,6 +108,32 @@ class Permission(ShellTest):
         sh.line_is("ls -la")
         self.assertEqual(self.sent(sh), list(self.MARKS))
 
+    def test_pane_range_and_search_respect_other_and_current_pane_settings(self):
+        # other_panes = deny blocks %1 range/search, while current_pane = false blocks "this" and own ID.
+        sh = self.shell(fake=False)
+        sh.config(context='directories = "deny"\nother_panes = "deny"\nglobal_history = "deny"\ncurrent_pane = false')
+        sh.tmux("split-window", "-d", "echo OTHER-SECRET; sleep 60")
+        sh.wait(lambda: "OTHER-SECRET" in sh.tmux("capture-pane", "-p", "-t", "%1"), "the other pane")
+        sh.run("echo CURRENT-SECRET")
+        sh.wait(lambda: "CURRENT-SECRET" in sh.screen(), "the current pane")
+        sh.settle()
+        sh.model(("you looked up", {"commands": ["ls -la"]}),
+                 (".", {"need": [{"pane": "%1 /OTHER-SECRET"}, {"pane": "%1:1-5"},
+                                 {"pane": "this /CURRENT-SECRET"}, {"pane": "this:1-5"},
+                                 {"pane": "%0 /CURRENT-SECRET"}]}))
+        sh.type("ls")
+        sh.press("toggle")
+        sh.line_is("ls -la")
+        sent = "\n".join(sh.prompts()).replace("OTHER-SECRET", "").replace("CURRENT-SECRET", "")
+        self.assertIn("denied reading other tmux panes", sent)
+        self.assertIn("denied reading the current tmux pane", sent)
+        # Verify the pane text itself never reached the prompt (strip the lookup names).
+        result_blocks = "\n".join(
+            block.split("</result>")[0] for p in sh.prompts() for block in p.split("<result>\n")[1:]
+        )
+        self.assertNotIn("OTHER-SECRET", result_blocks)
+        self.assertNotIn("CURRENT-SECRET", result_blocks)
+
 
 class Directories(BinaryTest):
     def test_a_link_out_of_an_approved_directory_is_asked_about(self):
@@ -390,6 +416,35 @@ class Directories(BinaryTest):
         home.model(("not allowed: files that hold keys", {"say": "no"}), (".", {"need": [{"read": "~/.ssh/config"}]}))
         self.assertEqual(home.suggest("x"), ["say", "no"])
 
+    def test_grep_respects_never_dirs_worktrees_submodules_symlinks_and_sensitive_files(self):
+        home, tree = self.with_submodule()
+        (home.home / "outside").mkdir()
+        (home.home / "outside/secret.txt").write_text("NEEDLE-OUTSIDE\n")
+        for top in (home.work, tree):
+            (top / "open.txt").write_text("NEEDLE-OPEN\n")
+            (top / ".env").write_text("NEEDLE-DOTENV\n")
+            (top / "id_rsa").write_text("NEEDLE-KEYFILE\n")
+            (top / "private").mkdir(exist_ok=True)
+            (top / "private/x.txt").write_text("NEEDLE-PRIVATE\n")
+            (top / "sub/private/x.txt").write_text("NEEDLE-SUB-PRIVATE\n")
+            (top / "link.txt").symlink_to(home.home / "outside/secret.txt")
+        home.zcc("permissions", "set", "dir:.", "always")
+        home.zcc("permissions", "set", "dir:private", "never")
+        home.zcc("permissions", "set", "dir:sub/private", "never")
+        home.model(("you looked up", {"commands": ["x"]}), (".", {"need": [{"grep": "NEEDLE"}]}))
+        for i, top in enumerate((home.work, tree)):
+            with self.subTest(top=top.name):
+                before = len(home.prompts())
+                self.assertEqual(home.suggest("a", f"1-1-{i}", cwd=top), ["ok", "x"])
+                sent = "".join(home.prompts()[before:])
+                self.assertIn("NEEDLE-OPEN", sent)
+                for bad in ("NEEDLE-DOTENV", "NEEDLE-KEYFILE", "NEEDLE-PRIVATE", "NEEDLE-SUB-PRIVATE", "NEEDLE-OUTSIDE"):
+                    self.assertNotIn(bad, sent)
+        # Asking to grep outside the approved dir asks permission and leaks nothing.
+        home.model((".", {"need": [{"grep": "NEEDLE ../outside"}]}))
+        self.assertEqual(home.suggest("a", "1-1-9")[:2], ["ask", f"dir:{home.home / 'outside'}"])
+        self.assertNotIn("NEEDLE-OUTSIDE", "".join(home.prompts()))
+
 
 class Questions(ShellTest):
     def test_a_folder_name_cannot_add_a_question(self):
@@ -449,6 +504,24 @@ class NotRecorded(ShellTest):
         sh.shows("echo suggested")
         sh.press("enter")
         self.absent(sh, "QUIET-MARK")
+
+    def test_hidden_lines_are_also_cut_from_pane_lookups(self):
+        sh = self.quiet()
+        sh.type(" true HIDDEN-PANE-MARK")
+        sh.press("toggle")
+        sh.shows("echo suggested")
+        sh.press("enter")
+        sh.settle()
+        sh.model(("you looked up", {"commands": ["echo after"]}),
+                 (".", {"need": [{"pane": "this /HIDDEN-PANE-MARK"}, {"pane": "this:1-50"}]}))
+        before = len(sh.prompts())
+        sh.type("echo after")
+        sh.press("toggle")
+        sh.shows("echo after")
+        result_blocks = "\n".join(
+            block.split("</result>")[0] for p in sh.prompts()[before:] for block in p.split("<result>\n")[1:]
+        )
+        self.assertNotIn("HIDDEN-PANE-MARK", result_blocks)
 
     def test_taking_a_suggestion_keeps_the_space(self):
         sh = self.quiet()

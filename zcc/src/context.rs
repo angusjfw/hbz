@@ -33,6 +33,8 @@ pub struct Request {
     pub hidden: Vec<String>,
     /// Whether the assistant's own history may be used.
     pub own: bool,
+    /// Whether the current pane may be read.
+    pub current_pane: bool,
     entries: [OnceCell<Vec<String>>; 2],
 }
 
@@ -113,8 +115,8 @@ pub fn gather(request: &Request, config: &Config, perms: &Perms) -> Clean {
             })
             .collect();
         section(&mut out, "recent-commands", &Clean::new(&ran.join("\n")).tail(3_000));
-        if let Some(text) = panes::current(&request.pane, PANE_LINES, &request.buffer, &request.hidden) {
-            section(&mut out, "this-pane", &text.tail(6_000));
+        if let Some(text) = panes::current(&request.pane, PANE_LINES, 6_000, &request.buffer, &request.hidden) {
+            section(&mut out, "this-pane", &text);
         }
     }
     if perms.check(&Source::OtherPanes) == Access::Yes {
@@ -239,9 +241,9 @@ fn other_panes(out: &mut Clean, request: &Request) {
         .collect();
     section(out, "other-panes", &Clean::new(&list.join("\n")));
     for pane in panes.iter().filter(|p| p.agent).take(2) {
-        if let Some(text) = panes::text(&pane.id, AGENT_LINES, &request.hidden) {
+        if let Some(text) = panes::text(&pane.id, AGENT_LINES, 6_000, &request.hidden) {
             let mut shown = Clean::new(&format!("Agent in pane {}:\n", pane.id));
-            shown.push(&text.tail(6_000));
+            shown.push(&text);
             section(out, "agent-pane", &shown);
         }
     }

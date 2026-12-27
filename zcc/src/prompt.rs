@@ -26,9 +26,10 @@ const LOOKUPS: &str = r#"{"need": [{"read": "package.json"}]}  to look something
 You can look up:
 {"list": "dir"}  names in a directory
 {"find": "src/*.sql"}  files below a directory whose name matches
-{"read": "path"}  the start of a file
+{"grep": "DATABASE_URL src"}  lines in files matching a pattern (optional path at the end; case-insensitive)
+{"read": "path"}  lines of a file, numbered; use "path:start-end" or "path:start" for a range
 {"history": "grafana prometheus kubectl"}  the user's earlier commands that have any of these words, best match first. They used names of tools, not a description, so list every tool or host it might have been
-{"pane": "%3"}  the text of another tmux pane, by its ID
+{"pane": "%3"}  the text of a tmux pane by ID, or "this" for the current pane; use "%3:start-end" for a line range or "%3 /pattern" to search it
 {"man": "tar exclude"}  a manual page, or the parts of it that mention the words after the name
 "#;
 

@@ -56,6 +56,7 @@ async fn request() {
         Err(message) => return print(&["err", &message]),
     };
     request.own = config.context.own_history;
+    request.current_pane = config.context.current_pane;
     // The line may have been run or left during the pause.
     let Some(mut line) = Line::open(&request.line) else { return };
     let mut running = Vec::new();

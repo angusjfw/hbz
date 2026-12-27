@@ -115,6 +115,30 @@ class InTheShell(ShellTest):
         sh.press("toggle")
         sh.line_is("open the broken file  ⇥ vi basket.ts")
 
+    def test_pane_range_search_and_current_pane_scrollback(self):
+        sh = self.assistant(
+            ("you looked up: pane this /EARLY-URL.*http://127.0.0.1:9191", {"commands": ["curl http://127.0.0.1:9191"]}),
+            ("... lines ", {"need": [{"pane": "this /EARLY-URL"}]}),
+            context=ALLOW)
+        sh.run("echo 'listening on http://127.0.0.1:9191 EARLY-URL'; seq 1 90")
+        sh.wait(lambda: "\n90\n" in sh.screen(), "the scrollback")
+        sh.settle()
+        sh.type("fetch that url")
+        sh.press("toggle")
+        sh.line_is("fetch that url  ⇥ curl http://127.0.0.1:9191")
+
+    def test_other_pane_range_and_search(self):
+        sh = self.assistant(
+            ("you looked up: pane %1:1-3.*1: HEADER-LINE", {"commands": ["echo header"]}),
+            ("you looked up: pane %1 /DEEP-ERR.*DEEP-ERR-42", {"need": [{"pane": "%1:1-3"}]}),
+            ("%1  window", {"need": [{"pane": "%1 /DEEP-ERR"}]}),
+            context=ALLOW.replace('"deny"', '"allow"'))
+        sh.tmux("split-window", "-d", "echo HEADER-LINE; seq 1 40; echo DEEP-ERR-42; seq 41 120; sleep 60")
+        sh.wait(lambda: "120" in sh.tmux("capture-pane", "-p", "-t", "%1"), "the other pane")
+        sh.type("check it")
+        sh.press("toggle")
+        sh.line_is("check it  ⇥ echo header")
+
     def test_a_failing_model_leaves_the_line_usable(self):
         sh = self.assistant()
         sh.config('[providers.x]\nkind = "command"\nargv = ["false"]', model="x/m", context=ALLOW)
@@ -203,6 +227,40 @@ class Lookups(BinaryTest):
         home.model((".", {"commands": ["x"]}))
         home.suggest("a", cwd=home.home / "tree")
         self.assertIn("in-the-tree", home.prompts()[0])
+
+    def test_read_supports_line_ranges_and_literal_colons(self):
+        big = "".join(f"row-{i:03d} " + "x" * 40 + "\n" for i in range(1, 281))
+        home = self.home(files={"big.txt": big, "note:10": "LITERAL-COLON\n"})
+        home.model(
+            ("250: row-250", {"commands": ["echo found-250"]}),
+            ("you looked up: read big.txt.*of 280", {"need": [{"read": "big.txt:250-255"}]}),
+            ("colon", {"need": [{"read": "note:10"}]}),
+            ("big", {"need": [{"read": "big.txt"}]}),
+        )
+        self.assertEqual(home.suggest("find big"), ["ok", "echo found-250"])
+        home.model(("1: LITERAL-COLON", {"commands": ["cat note:10"]}), (".", {"need": [{"read": "note:10"}]}))
+        self.assertEqual(home.suggest("read colon", "1-1-2"), ["ok", "cat note:10"])
+
+    def test_grep_searches_content_across_files(self):
+        home = self.home(files={"docs/db.md": "use PORT=5499 for tests\n", "src/a.txt": "other\n"})
+        home.model(
+            ("db.md:1: use PORT=5499", {"commands": ["echo 5499"]}),
+            ("scoped", {"need": [{"grep": "5499 docs"}]}),
+            ("parts", {"need": [{"grep": {"pattern": "5499", "path": "docs"}}]}),
+            (".", {"need": [{"grep": "5499"}]}),
+        )
+        self.assertEqual(home.suggest("port"), ["ok", "echo 5499"])
+        self.assertEqual(home.suggest("scoped", "1-1-2"), ["ok", "echo 5499"])
+        self.assertEqual(home.suggest("parts", "1-1-3"), ["ok", "echo 5499"])
+
+    def test_history_lookup_reports_more_matches(self):
+        hist = [f"kubectl get pod-{i}" for i in range(30)]
+        home = self.home('directories = "deny"\nglobal_history = "allow"', history=hist)
+        home.model(
+            ("... and 5 more matches", {"commands": ["kubectl get pods"]}),
+            (".", {"need": [{"history": "kubectl"}]}),
+        )
+        self.assertEqual(home.suggest("k8s"), ["ok", "kubectl get pods"])
 
 
 class Replies(BinaryTest):
