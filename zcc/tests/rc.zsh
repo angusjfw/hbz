@@ -1,7 +1,7 @@
 # The plugins in daily use, in the order ~/.zshrc loads them, with nothing of the
 # user's own: no history, aliases or credentials.
 export KEYTIMEOUT=1
-fpath+=("$BREW/share/zsh/site-functions")
+fpath+=("$PURE_FPATH")
 autoload -U promptinit && promptinit
 prompt pure
 
@@ -25,7 +25,9 @@ bindkey -M vicmd 'j' history-substring-search-down
 
 source <(fzf --zsh)
 
-source "$BREW/opt/zsh-vi-mode/share/zsh-vi-mode/zsh-vi-mode.plugin.zsh"
+if [[ -n $ZVM ]]; then
+  source "$ZVM"
+fi
 
 (( $+commands[direnv] )) && eval "$(direnv hook zsh)"
 
@@ -45,8 +47,13 @@ _dump_keys() {
   mv $HOME/keys.tmp $HOME/keys
 }
 _bind_dump() {
+  bindkey -M emacs '^X^K' _dump_keys
   bindkey -M viins '^X^K' _dump_keys
   bindkey -M vicmd '^X^K' _dump_keys
 }
 zle -N _dump_keys
-zvm_after_init_commands+=(_bind_dump)
+if [[ -n $ZVM ]]; then
+  zvm_after_init_commands+=(_bind_dump)
+else
+  _bind_dump
+fi

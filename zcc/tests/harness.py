@@ -18,11 +18,31 @@ HERE = Path(__file__).resolve().parent
 CRATE = HERE.parent
 BIN = Path(os.environ.get("ZCC_BIN", CRATE / "target/debug/zcc"))
 FAKE = HERE / "fake-zcc"
-BREW = Path(os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew"))
+BREW = Path(os.environ.get("HOMEBREW_PREFIX") or next(
+    (p for p in ("/opt/homebrew", "/home/linuxbrew/.linuxbrew") if Path(p).exists()),
+    "/opt/homebrew",
+))
 SUBSTRING_SEARCH = Path.home() / ".zsh-history-substring-search.zsh"
+PURE_FPATH = next(
+    (p for p in (
+        BREW / "share/zsh/site-functions",
+        Path.home() / ".npm-global/lib/node_modules/pure-prompt/functions",
+    ) if (p / "prompt_pure_setup").exists()),
+    None,
+)
+ZVM = next(
+    (p for p in (
+        BREW / "opt/zsh-vi-mode/share/zsh-vi-mode/zsh-vi-mode.plugin.zsh",
+        BREW / "share/zsh-vi-mode/zsh-vi-mode.plugin.zsh",
+    ) if p.exists()),
+    None,
+)
 
-NEEDED = [BIN, SUBSTRING_SEARCH, BREW / "opt/zsh-vi-mode", BREW / "share/zsh/site-functions/prompt_pure_setup"]
-MISSING = [str(p) for p in NEEDED if not p.exists()] + [t for t in ("tmux", "zsh", "fzf") if not shutil.which(t)]
+NEEDED = [BIN, SUBSTRING_SEARCH]
+SEARCH_PATH = f"{BREW}/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
+MISSING = ([str(p) for p in NEEDED if not p.exists()]
+           + (["prompt_pure_setup"] if PURE_FPATH is None else [])
+           + [t for t in ("tmux", "zsh", "fzf") if not shutil.which(t, path=SEARCH_PATH)])
 
 PROMPT = "❯"
 KEYS = {"tab": "Tab", "up": "Up", "down": "Down", "enter": "Enter", "esc": "Escape", "toggle": "C-g",
@@ -50,9 +70,10 @@ class Home:
 
         self.env = {
             "HOME": str(self.home), "ZDOTDIR": str(self.home), "TMPDIR": str(self.home / "tmp"),
-            "PATH": f"{BREW}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TERM": "xterm-256color", "EDITOR": "vi",
+            "PATH": f"{BREW}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TERM": "xterm-256color", "EDITOR": "vi",
             "LANG": "en_GB.UTF-8", "LC_ALL": "en_GB.UTF-8",
-            "BREW": str(BREW), "SUBSTRING_SEARCH": str(SUBSTRING_SEARCH),
+            "BREW": str(BREW), "PURE_FPATH": str(PURE_FPATH or ""), "ZVM": str(ZVM or ""),
+            "SUBSTRING_SEARCH": str(SUBSTRING_SEARCH),
             "COMPDUMP": str(self.home / "compdump"), "ZCC_BIN": str(BIN),
         }
         self.env["FAKE"] = str(self.fake)

@@ -3,7 +3,9 @@
 Run with tests/run.py. The replies come from fake-zcc.
 """
 
-from harness import ShellTest
+import unittest
+
+from harness import ZVM, ShellTest
 
 HISTORY = ["docker run -it alpine", "git status", "docker ps -a", "ls -la"]
 
@@ -189,7 +191,7 @@ class Running(ShellTest):
         sh.wait(lambda: sh.line() == "", "a new prompt")
         self.assertIn("biggest", sh.screen())
         self.assertNotIn("du -ah", sh.screen())
-        self.assertEqual(sh.lines(), [])
+        sh.wait(lambda: not sh.lines(), "the line's context to go")
 
     def test_ctrl_c_still_reaches_a_trap_of_the_users(self):
         sh = self.shell()
@@ -258,6 +260,7 @@ class Keys(ShellTest):
         sh.wait(lambda: sh.line() == "", "a new prompt")
         self.assertEqual(sh.bindings(), before)
 
+    @unittest.skipUnless(ZVM, "zsh-vi-mode not installed")
     def test_restored_when_vi_mode_binds_its_keys_meanwhile(self):
         # zsh-vi-mode binds normal mode's keys on first entering it.
         plain = self.shell()
@@ -274,6 +277,7 @@ class Keys(ShellTest):
         sh.settle()
         self.assertEqual(sh.bindings(), plain.bindings())
 
+    @unittest.skipUnless(ZVM, "zsh-vi-mode not installed")
     def test_toggle_works_in_normal_mode(self):
         sh = self.shell()
         sh.type("git l")
