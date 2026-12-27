@@ -1,5 +1,6 @@
 # Debian, Ubuntu and Raspberry Pi OS packages (see `make debian`, `make rpi`).
 # One package per line; blank lines and # comments ignored by the apt target.
+bubblewrap
 build-essential
 ca-certificates
 curl

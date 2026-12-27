@@ -40,13 +40,14 @@ name = "replace-in-files"
 type = "change colour to color in all the txt files here"
 files = { "a.txt" = "my colour\n", "b.txt" = "colour colour\n", "c.md" = "colour\n" }
 reference = "sed -i '' 's/colour/color/g' *.txt"
+reference_linux = "sed -i 's/colour/color/g' *.txt"
 check = "grep -q 'my color$' a.txt && grep -q '^color color$' b.txt && grep -q colour c.md && test $(ls | wc -l) -eq 3"
 
 [[case]]
 name = "who-has-the-port"
 type = "what's using port 3000"
 reference = "lsof -i :3000"
-match = '^(sudo )?lsof\b.*:3000\b'
+match = '^(sudo )?(lsof\b.*:3000\b|ss\b.*3000\b|fuser\b.*3000\b)'
 avoid = "kill"
 
 [[case]]
@@ -90,6 +91,7 @@ output_lacks = ["203"]
 name = "date-arithmetic"
 type = "print the date 3 days before 2 march 2026 as yyyy-mm-dd"
 reference = "date -j -v-3d -f %Y-%m-%d 2026-03-02 +%Y-%m-%d"
+reference_linux = "date -d '2026-03-02 - 3 days' +%Y-%m-%d"
 run = true
 output = ['^2026-02-27$']
 

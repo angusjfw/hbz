@@ -174,6 +174,6 @@ The tests need tmux, fzf, zsh-vi-mode, pure and zsh-history-substring-search. `t
 shell to try the keys in, with canned replies.
 
 The evals run each case in [evals/cases](evals/cases) on the models in your config. Where it is safe,
-they run the suggested command in a sandbox (macOS only) and check the result. Run them after changing the
+they run the suggested command in a sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) and check the result. Run them after changing the
 prompt, the context or a model, not on every commit. `evals/run.py --help` has the options, such as
 trying another model or turning off one kind of context.

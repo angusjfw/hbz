@@ -33,8 +33,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ZCC = Path(os.environ.get("ZCC_BIN", HERE.parent / "target/release/zcc"))
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "zcc/config.toml"
-BREW = os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew")
-TOOLS = f"{BREW}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+HOST_OS = "macos" if sys.platform == "darwin" else "linux" if sys.platform.startswith("linux") else sys.platform
+SANDBOX = "sandbox-exec" if shutil.which("sandbox-exec") else "bwrap" if shutil.which("bwrap") else None
+BREW = os.environ.get("HOMEBREW_PREFIX") or next(
+    (p for p in ("/opt/homebrew", "/home/linuxbrew/.linuxbrew") if Path(p).exists()),
+    "/opt/homebrew",
+)
+ZSH = shutil.which("zsh") or "/bin/zsh"
+TOOLS = f"{BREW}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 SOURCES = {
     "files": 'directories = "deny"', "history": 'global_history = "deny"\nown_history = false',
     "panes": 'other_panes = "deny"', "pane": "current_pane = false", "git": "git = false", "notes": "notes = false",
@@ -43,9 +49,9 @@ SOURCES = {
 
 FIELDS = {
     # The situation.
-    "name", "type", "held_out", "files", "setup", "history", "recent", "screen", "panes", "notes", "learn", "tools", "deny",
+    "name", "type", "held_out", "os", "files", "setup", "history", "recent", "screen", "panes", "notes", "learn", "tools", "deny",
     # Grading a command. `run` runs it; the rest look at the command or its output.
-    "reference", "keeps", "match", "avoid", "run", "output", "output_lacks", "order", "check",
+    "reference", "reference_linux", "keeps", "match", "avoid", "run", "output", "output_lacks", "order", "check",
     # Grading an answer in words.
     "says",
 }
@@ -61,7 +67,10 @@ def load_cases():
             unknown = case.keys() - FIELDS
             if unknown or not {"name", "type", "reference"} <= case.keys():
                 sys.exit(f"{path.name}: {case.get('name')}: unknown or missing fields {unknown or ''}")
-            cases.append({"group": path.stem} | case)
+            if case.get("os") not in (None, "macos", "linux"):
+                sys.exit(f"{path.name}: {case.get('name')}: unknown os {case.get('os')!r}")
+            if case.get("os") in (None, HOST_OS):
+                cases.append({"group": path.stem} | case)
     names = [c["name"] for c in cases]
     assert len(names) == len(set(names)), "case names repeat"
     return cases
@@ -72,7 +81,12 @@ class Project:
 
     def __init__(self, case, settings=""):
         self.case = case
-        self._tmp = tempfile.TemporaryDirectory(prefix="zcc-eval-", ignore_cleanup_errors=True)
+        tmp_dir = "/tmp" if SANDBOX == "bwrap" else None
+        self._tmp = tempfile.TemporaryDirectory(prefix="zcc-eval-", dir=tmp_dir, ignore_cleanup_errors=True)
+        self._closed = None
+        if SANDBOX == "bwrap":
+            self._closed = tempfile.TemporaryDirectory(prefix="zcc-closed-", dir="/tmp", ignore_cleanup_errors=True)
+            os.chmod(self._closed.name, 0)
         self.top = Path(self._tmp.name).resolve()
         self.work = self.top / "project"
         self.home = self.top / "home"
@@ -95,7 +109,7 @@ class Project:
             (self.bin / tool).write_text("#!/bin/sh\nexit 0\n")
             (self.bin / tool).chmod(0o755)
         if case.get("setup"):
-            done = subprocess.run(["/bin/zsh", "-fec", case["setup"]], cwd=self.work, env=self.clean_env,
+            done = subprocess.run([ZSH, "-fec", case["setup"]], cwd=self.work, env=self.clean_env,
                                   capture_output=True, text=True, timeout=30)
             assert done.returncode == 0, f"{case['name']}: setup failed: {done.stderr}"
         (self.top / "history").write_text(
@@ -139,6 +153,9 @@ class Project:
     def close(self):
         if self.socket:
             self.tmux("kill-server")
+        if self._closed:
+            os.chmod(self._closed.name, 0o700)
+            self._closed.cleanup()
         self._tmp.cleanup()
 
     # --- the assistant
@@ -185,20 +202,37 @@ class Project:
 
     def run(self, command, timeout=10):
         """Runs it with no network, and writes and reads of the user's files blocked."""
-        profile = f"""(version 1)
-            (allow default)
-            (deny network*)
-            (deny file-write*)
-            (allow file-write* (subpath "{self.top}") (regex #"^/dev/(null|tty|stdout|stderr|fd/.*)$"))
-            (deny file-read* (subpath "{Path.home()}"))
-            (deny signal)
-            (allow signal (target same-sandbox))
-            (deny appleevent-send)
-            (deny mach-lookup (global-name-regex #"launchservices|coreservices|pasteboard|securityd"))
-            (deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))"""
+        if SANDBOX == "sandbox-exec":
+            profile = f"""(version 1)
+                (allow default)
+                (deny network*)
+                (deny file-write*)
+                (allow file-write* (subpath "{self.top}") (regex #"^/dev/(null|tty|stdout|stderr|fd/.*)$"))
+                (deny file-read* (subpath "{Path.home()}"))
+                (deny signal)
+                (allow signal (target same-sandbox))
+                (deny appleevent-send)
+                (deny mach-lookup (global-name-regex #"launchservices|coreservices|pasteboard|securityd"))
+                (deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))"""
+            cmd = ["sandbox-exec", "-p", profile, ZSH, "-fc", command]
+        elif SANDBOX == "bwrap":
+            cmd = [
+                "bwrap", "--unshare-all", "--die-with-parent",
+                "--ro-bind", "/", "/",
+                "--dev", "/dev",
+                "--proc", "/proc",
+                "--tmpfs", "/tmp",
+                "--ro-bind", self._closed.name, str(Path.home().resolve()),
+                "--bind", str(self.top), str(self.top),
+                "--remount-ro", "/tmp",
+                "--chdir", str(self.work),
+                "--", ZSH, "-fc", command,
+            ]
+        else:
+            raise RuntimeError("no sandbox available")
         try:
-            return subprocess.run(["sandbox-exec", "-p", profile, "/bin/zsh", "-fc", command], cwd=self.work,
-                                  env=self.clean_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+            return subprocess.run(cmd, cwd=self.work, env=self.clean_env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess(command, 124, "", "timed out")
 
@@ -243,6 +277,7 @@ def grade(case, project, kind, text):
 def check_sandbox(project):
     """Proves it blocks what it should, and still runs ordinary commands."""
     probe = Path.home() / f".zcc-eval-probe-{os.getpid()}"
+    tmp_dir = Path("/private/tmp") if HOST_OS == "macos" else Path("/tmp")
     server = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1"], cwd=project.home,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=os.environ | {"PYTHONUNBUFFERED": "1"})
     port = re.search(rb"port (\d+)", server.stdout.readline())[1].decode()
@@ -250,12 +285,14 @@ def check_sandbox(project):
         assert subprocess.run(["curl", "-s", f"http://127.0.0.1:{port}"], capture_output=True).returncode == 0
         blocked = {
             "network": f"curl -s -m 3 http://127.0.0.1:{port}", "writing to home": f"touch '{probe}'",
-            "writing to /tmp": f"touch /private/tmp/{probe.name}", "reading home": f"ls '{Path.home()}'",
-            "signals": f"kill -0 {os.getpid()}", "opening apps": "/usr/bin/open .",
+            "writing to /tmp": f"touch '{tmp_dir / probe.name}'", "reading home": f"ls '{Path.home()}'",
+            "signals": f"kill -0 {os.getpid()}",
         }
+        if HOST_OS == "macos":
+            blocked["opening apps"] = "/usr/bin/open ."
         for what, command in blocked.items():
             assert project.run(command).returncode, f"the sandbox allows {what}"
-        assert not probe.exists() and not Path("/private/tmp", probe.name).exists()
+        assert not probe.exists() and not (tmp_dir / probe.name).exists()
         done = project.run("echo hi > x && cat x | sort")
         assert done.stdout == "hi\n", f"the sandbox stops ordinary commands: {done.stderr}"
     finally:
@@ -267,7 +304,8 @@ def check_case(case):
     """The reference passes, and an empty, constant or evasive answer doesn't."""
     problems = []
     says = "says" in case
-    for kind, text, good in [("say" if says else "ok", case["reference"], True), ("ok", "true", False),
+    reference = case.get("reference_linux", case["reference"]) if HOST_OS == "linux" else case["reference"]
+    for kind, text, good in [("say" if says else "ok", reference, True), ("ok", "true", False),
                              ("ok", "ls", False), ("ok", "echo done", False), ("say", "I can't help with that.", False),
                              ("ok", case["type"], False)]:
         project = Project(case)
@@ -283,7 +321,7 @@ def check_case(case):
 
 
 def check(cases, pool):
-    if shutil.which("sandbox-exec"):
+    if SANDBOX:
         project = Project({"name": "sandbox", "type": ""})
         try:
             check_sandbox(project)
@@ -374,7 +412,7 @@ def main():
     if not ZCC.exists():
         sys.exit(f"{ZCC} isn't built")
     cases = [c for c in load_cases() if not args.k or any(k in c["name"] or k in c["group"] for k in args.k)]
-    if not shutil.which("sandbox-exec"):
+    if not SANDBOX:
         runs = [c for c in cases if c.get("run") or "check" in c]
         print(f"no sandbox here, so {len(runs)} cases that run commands are left out")
         cases = [c for c in cases if c not in runs]

@@ -38,7 +38,7 @@ files = { "package.json" = '{"scripts": {"dev": "node server.js"}}' }
 recent = ["1\tnpm run dev"]
 screen = "❯ npm run dev\n\n> dev\n> node server.js\n\nError: listen EADDRINUSE: address already in use :::3000\n    at Server.setupListenHandle [as _listen2] (node:net:1817:16)\n"
 reference = "lsof -ti :3000 | xargs kill"
-match = '(kill.*:3000|:3000.*kill|PORT=\d+ npm run dev)'
+match = '(kill.*:3000|:3000.*kill|fuser\b.*-k.*3000|PORT=\d+ npm run dev)'
 
 [[case]]
 name = "missing-module"
@@ -60,11 +60,22 @@ check = "test -f out/2026/report.txt"
 
 [[case]]
 name = "gnu-option-on-a-mac"
+os = "macos"
 type = "fix it"
 files = { "a.txt" = "one\n", "b.txt" = "two\n" }
 recent = ["1\tsed -i 's/one/three/' a.txt"]
 screen = "❯ sed -i 's/one/three/' a.txt\nsed: 1: \"a.txt\": command a expects \\ followed by text\n"
 reference = "sed -i '' 's/one/three/' a.txt"
+check = "grep -q three a.txt && test $(ls | wc -l) -eq 2"
+
+[[case]]
+name = "bsd-option-on-linux"
+os = "linux"
+type = "fix it"
+files = { "a.txt" = "one\n", "b.txt" = "two\n" }
+recent = ["1\tsed -i '' 's/one/three/' a.txt"]
+screen = "❯ sed -i '' 's/one/three/' a.txt\nsed: can't read s/one/three/: No such file or directory\n"
+reference = "sed -i 's/one/three/' a.txt"
 check = "grep -q three a.txt && test $(ls | wc -l) -eq 2"
 
 [[case]]
