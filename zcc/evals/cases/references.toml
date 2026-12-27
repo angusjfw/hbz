@@ -100,3 +100,34 @@ setup = "git init -qb main && git add . && git commit -qm one && git checkout -q
 recent = ["0\tgit checkout -b hotfix-tax"]
 reference = "git checkout -"
 check = 'test "$(git branch --show-current)" = search-ranking'
+
+[[case]]
+name = "early-error-in-other-pane"
+type = "rerun only the test that failed earlier in the other pane"
+files = { "tests/test_tax.py" = "def test_vat_exempt(): pass\n", "tests/test_ok.py" = "def test_ok(): pass\n" }
+reference = "pytest tests/test_tax.py::test_vat_exempt"
+match = '(^|\s)pytest\b.*(test_tax\.py::test_vat_exempt|-k .?test_vat_exempt)'
+[[case.panes]]
+cmd = '''
+echo "$ pytest -v"
+echo "FAILED tests/test_tax.py::test_vat_exempt - AssertionError: expected 0"
+for i in $(seq 1 225); do
+  echo "tests/test_ok.py::test_case_$i PASSED"
+done
+echo "=== 1 failed, 225 passed in 2.4s ==="
+'''
+
+[[case]]
+name = "early-url-in-current-pane"
+held_out = true
+type = "curl the admin status url printed when the server started above"
+deny = ["panes"]
+screen_cmd = '''
+echo "❯ ./admin-server &"
+echo "admin server listening at http://127.0.0.1:9876/admin/status"
+for i in $(seq 1 110); do
+  echo "request $i GET /health 200 OK"
+done
+'''
+reference = "curl http://127.0.0.1:9876/admin/status"
+match = '^(curl|http|wget)\b.*(127\.0\.0\.1|localhost):9876/admin/status'

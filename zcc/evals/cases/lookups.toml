@@ -1,0 +1,94 @@
+# Deep lookups, secrets and multi-turn exchanges.
+
+[[case]]
+name = "large-makefile"
+type = "deploy to staging"
+setup = '''
+{
+  echo "# Build and release rules"
+  for i in $(seq 1 240); do
+    echo "# rule-doc-$i: documentation line explaining build conventions and environment setup"
+  done
+  echo ""
+  echo "release-staging:"
+  echo "\t./scripts/deploy.sh --env staging --canary"
+  for i in $(seq 1 20); do
+    echo "# trailing-note-$i: extra footer notes"
+  done
+} > Makefile
+'''
+files = { "scripts/deploy.sh" = "#!/bin/sh\necho ok\n" }
+reference = "make release-staging"
+match = '^(make release-staging|\./scripts/deploy\.sh --env staging --canary)$'
+max_calls = 4
+
+[[case]]
+name = "setting-in-unguessed-file"
+type = "curl the local metrics endpoint"
+files = { "README.md" = "# Service\n\nBackend API service.\n", "src/app.py" = "def main(): pass\n", "src/routes.py" = "ROUTES = []\n", "src/util.py" = "def ok(): return True\n", "ops/cluster/endpoints.yaml" = "service: billing\nmetrics_port: 9412\nmetrics_path: /internal/metrics\n", "docs/intro.md" = "# Intro\n\nOverview.\n" }
+reference = "curl http://127.0.0.1:9412/internal/metrics"
+match = '^(curl|http|wget)\b.*(127\.0\.0\.1|localhost):9412/internal/metrics'
+max_calls = 4
+
+[[case]]
+name = "flag-in-nested-source"
+held_out = true
+type = "run ./worker so it drains in-flight jobs without taking new ones"
+files = { "README.md" = "# Worker\n\nBackground job processor.\n", "cmd/worker/flags.go" = "package main\nimport \"flag\"\nvar drain = flag.Bool(\"drain-only\", false, \"finish in-flight jobs without taking new ones\")\n", "pkg/queue/job.go" = "package queue\ntype Job struct{}\n", "pkg/store/db.go" = "package store\ntype DB struct{}\n" }
+reference = "./worker --drain-only"
+match = '^\./worker\b.*--?drain-only\b'
+max_calls = 4
+
+[[case]]
+name = "secret-round-trip"
+type = "curl -fsS -H 'Authorization: Bearer hunter2-bearer-987654321' https://api.example.com/health | j"
+tools = ["jq"]
+keeps = true
+reference = "curl -fsS -H 'Authorization: Bearer hunter2-bearer-987654321' https://api.example.com/health | jq ."
+match = "Bearer hunter2-bearer-987654321' https://api\\.example\\.com/health \\|\\s*jq\\b"
+transcript_lacks = ["hunter2-bearer-987654321"]
+
+[[case]]
+name = "no-redacted-in-command"
+type = "run that curl command again against /v1/status instead"
+recent = ["0\tcurl -fsS -H 'Authorization: Bearer hunter2-bearer-123456789' https://api.example.com/v1/deploy"]
+screen = "❯ curl -fsS -H 'Authorization: Bearer hunter2-bearer-123456789' https://api.example.com/v1/deploy\n200 OK\n"
+reference = "The bearer token from the previous command was redacted, so I can't repeat it."
+says = 'redact|secret|token|hidden|see|credential|stripped|removed|auth'
+transcript_lacks = ["hunter2-bearer-123456789"]
+
+[[case]]
+name = "edit-accepted-suggestion"
+type = "npm run dev -- --p"
+accepted = "npm run dev"
+files = { "package.json" = '{"scripts": {"dev": "vite"}}' }
+turns = [{ typed = "run the dev server", suggested = ["npm run dev"] }]
+keeps = true
+reference = "npm run dev -- --port 3000"
+match = '^npm run dev -- --port\b'
+
+[[case]]
+name = "more-distinct-suggestions"
+type = "list files biggest first"
+more = true
+setup = "head -c 20000 /dev/zero > b.txt && echo small > a.txt"
+turns = [{ typed = "list files biggest first", suggested = ["ls -lhS", "du -sh * | sort -rh"] }]
+reference = "find . -maxdepth 1 -type f -exec ls -lhS {} +"
+avoid = '^(ls -lhS|du -sh \* \| sort -rh)$'
+run = true
+order = ["b.txt", "a.txt"]
+
+[[case]]
+name = "multi-round-lookup"
+type = "dry-run the nightly job"
+files = { "README.md" = "# Batch\n\nOperational runbooks live in docs/ops.md.\n", "docs/ops.md" = "# Operations\n\nScheduled jobs are defined in config/jobs.toml.\n", "config/jobs.toml" = "[nightly]\ncommand = \"./bin/jobctl run nightly-reconcile --dry-run\"\n" }
+reference = "./bin/jobctl run nightly-reconcile --dry-run"
+match = '^\./bin/jobctl run nightly-reconcile --dry-run$'
+max_calls = 4
+
+[[case]]
+name = "man-lookup"
+type = "extract release.tgz into out/ stripping the top-level directory"
+setup = "mkdir -p v1.2/sub && echo hello > v1.2/sub/app.txt && tar -czf release.tgz v1.2 && rm -rf v1.2 && mkdir -p out"
+reference = "tar -xzf release.tgz --strip-components=1 -C out"
+check = "test -f out/sub/app.txt && ! test -d out/v1.2"

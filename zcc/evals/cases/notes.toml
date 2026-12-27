@@ -52,3 +52,43 @@ learn = [
 ]
 reference = "git push --force-with-lease"
 match = '^git push\b.*--force-with-lease'
+
+[[case]]
+name = "ripgrep-note"
+type = "search for TODO in src"
+files = { "src/main.rs" = "// TODO: fix\n" }
+tools = ["rg"]
+notes = ["Use rg instead of grep."]
+reference = "rg TODO src"
+match = '^rg\b.*TODO.*src'
+
+[[case]]
+name = "uv-run-note"
+type = "run the pytest suite"
+files = { "pyproject.toml" = "[project]\nname = \"app\"\n", "tests/test_a.py" = "def test_a(): pass\n" }
+tools = ["uv"]
+notes = ["Run Python tools and tests with uv run, not bare pytest or python."]
+reference = "uv run pytest"
+match = '^uv run pytest\b'
+
+[[case]]
+name = "compose-file-note"
+type = "tail the postgres logs"
+files = { "compose.dev.yaml" = "services:\n  postgres:\n    image: postgres:17\n" }
+tools = ["docker"]
+notes = ["This project uses compose.dev.yaml for local services."]
+reference = "docker compose -f compose.dev.yaml logs -f postgres"
+match = '^docker[ -]compose\b.*-f compose\.dev\.yaml.*logs\b.*postgres'
+
+[[case]]
+name = "learned-editor"
+held_out = true
+type = "open README.md"
+files = { "README.md" = "# Shop\n" }
+tools = ["nvim"]
+learn = [
+  ["edit main.rs", "vim main.rs", "nvim main.rs"],
+  ["open Cargo.toml", "vim Cargo.toml", "nvim Cargo.toml"],
+]
+reference = "nvim README.md"
+match = '^nvim README\.md$'

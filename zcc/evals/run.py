@@ -49,9 +49,11 @@ SOURCES = {
 
 FIELDS = {
     # The situation.
-    "name", "type", "held_out", "os", "files", "setup", "history", "recent", "screen", "panes", "notes", "learn", "tools", "deny",
+    "name", "type", "held_out", "os", "files", "setup", "history", "recent", "screen", "screen_cmd", "panes",
+    "notes", "learn", "tools", "deny", "turns", "accepted", "more",
     # Grading a command. `run` runs it; the rest look at the command or its output.
     "reference", "reference_linux", "keeps", "match", "avoid", "run", "output", "output_lacks", "order", "check",
+    "transcript_lacks", "max_calls",
     # Grading an answer in words.
     "says",
 }
@@ -128,16 +130,26 @@ class Project:
 
     def panes(self):
         """A private tmux server with the pane being typed in and the case's others."""
-        if not (self.case.get("panes") or self.case.get("screen")):
+        if not (self.case.get("panes") or self.case.get("screen") or self.case.get("screen_cmd")):
             return ""
         self.socket = f"zcc-eval-{uuid.uuid4().hex[:8]}"
         # Agents are known by the name of their process.
         (self.bin / "claude-pane").mkdir()
         (self.bin / "claude-pane/claude").symlink_to("/bin/sleep")
-        shows = [{"text": self.case.get("screen", "") + "\n❯ " + self.case["type"]}, *self.case.get("panes", [])]
+
+        def render(text="", cmd=None):
+            if cmd:
+                done = subprocess.run([ZSH, "-fec", cmd], cwd=self.work, env=self.clean_env,
+                                      capture_output=True, text=True, timeout=30)
+                assert done.returncode == 0, f"{self.case['name']}: pane cmd failed: {done.stderr}"
+                return done.stdout
+            return text
+
+        screen = render(self.case.get("screen", ""), self.case.get("screen_cmd"))
+        shows = [{"text": screen + "\n❯ " + self.case["type"]}, *self.case.get("panes", [])]
         for i, pane in enumerate(shows):
             text = self.top / f"pane-{i}"
-            text.write_text(pane["text"])
+            text.write_text(render(pane.get("text", ""), pane.get("cmd")))
             wait = f"'{self.bin}/claude-pane/claude'" if pane.get("agent") else "/bin/sleep"
             start = ["new-session", "-d", "-x", "150", "-y", "60"] if i == 0 else ["split-window", "-d", "-f"]
             self.tmux(*start, "-c", str(self.work), f"cat '{text}'; {wait} 600; true")
@@ -184,9 +196,24 @@ class Project:
         self.learn()
         (self.top / "trace").unlink(missing_ok=True)
         self.zcc("begin", "--line", "1-1-1", "--cwd", str(self.work), "--pane", self.pane)
+        if self.case.get("turns"):
+            turns = []
+            for t in self.case["turns"]:
+                if "took" in t:
+                    turns.append({"took": t["took"]})
+                elif "looked" in t:
+                    turns.append({"looked": {"what": t["looked"], "found": t["found"]}})
+                else:
+                    turns.append({"asked": {"typed": t["typed"], "suggested": t.get("suggested", []),
+                                            "said": t.get("said")}})
+            (self.top / "state/zcc/lines/1-1-1").write_text(json.dumps({"turns": turns}))
         fields = [("line", "1-1-1"), ("cwd", self.work), ("buffer", self.case["type"]), ("delay", 0),
                   ("histfile", self.top / "history"), ("pane", self.pane),
                   *(("recent", r) for r in self.case.get("recent", []))]
+        if self.case.get("accepted"):
+            fields.append(("accepted", self.case["accepted"]))
+        if self.case.get("more"):
+            fields.append(("more", "1"))
         start = time.time()
         records = self.zcc("suggest", fields=fields).split("\0")[:-1]
         seconds = time.time() - start
@@ -366,6 +393,14 @@ def attempt(case, model, user, without):
             reply["kind"], why = "nonsense", NONSENSE
         elif reply["kind"] != "err":
             why = grade(case, project, reply["kind"], reply["records"][0])
+        if why is None and reply["kind"] != "err":
+            sent = "\n".join(t.get("system", "") + "\n" + t.get("user", "") for t in reply["transcript"])
+            for bad in case.get("transcript_lacks", []):
+                if re.search(bad, sent):
+                    why = f"transcript leaked {bad!r}"
+                    break
+        if why is None and "max_calls" in case and len(reply["calls"]) > case["max_calls"]:
+            why = f"took {len(reply['calls'])} calls, max {case['max_calls']}"
     finally:
         project.close()
     result = "error" if reply["kind"] == "err" else "miss" if why else "pass"
@@ -388,8 +423,11 @@ def report(model, runs, path):
     if calls:
         times = sorted(r["seconds"] for r in graded)
         looked = sum(len(r["calls"]) > 1 for r in graded)
+        total_in = sum(c["input"] for c in calls)
+        total_cached = sum(c.get("cached", 0) for c in calls)
+        cache_note = f" ({100 * total_cached / total_in:.0f}% cached)" if total_in else ""
         print(f"  time     median {statistics.median(times):.1f}s, slowest {times[-1]:.1f}s; looked something up in {looked}")
-        print(f"  tokens   {statistics.mean(sum(c['input'] for c in r['calls']) for r in graded):.0f} in, "
+        print(f"  tokens   {statistics.mean(sum(c['input'] for c in r['calls']) for r in graded):.0f} in{cache_note}, "
               f"{statistics.mean(sum(c['output'] for c in r['calls']) for r in graded):.0f} out, on average")
         print(f"  replied  {', '.join(sorted({c['replied'] or 'not said' for c in calls}))}")
     for r in runs:

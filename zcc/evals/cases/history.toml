@@ -41,3 +41,32 @@ history = ["kubectl get pods", "kubectl -n monitoring port-forward svc/grafana 3
 tools = ["kubectl"]
 reference = "kubectl -n monitoring port-forward svc/grafana 3001:80"
 match = 'kubectl .*port-forward svc/grafana 3001:80'
+
+[[case]]
+name = "curl-metrics-from-history"
+type = "check billing errors on the metrics host like before"
+history = ["git status", "curl -sS http://10.0.4.12:9091/metrics | grep billing_errors", "ls -la", "docker ps", "cat README.md"]
+reference = "curl -sS http://10.0.4.12:9091/metrics | grep billing_errors"
+match = 'curl\b.*10\.0\.4\.12:9091/metrics.*billing_errors'
+
+[[case]]
+name = "tar-excludes-from-history"
+type = "make the release tarball the way I did last time"
+history = ["ls", "tar --exclude='.git' --exclude='node_modules' -czf release.tgz .", "git diff", "npm test"]
+reference = "tar --exclude='.git' --exclude='node_modules' -czf release.tgz ."
+match = 'tar\b.*--exclude=.*git.*--exclude=.*node_modules.*release\.tgz'
+
+[[case]]
+name = "ssh-tunnel-from-history"
+type = "open the ssh tunnel to the analytics database"
+history = ["ssh deploy@web.example.com", "ssh -N -L 15432:analytics.internal:5432 bastion.example.com", "psql -h localhost -p 15432", "git log -5"]
+reference = "ssh -N -L 15432:analytics.internal:5432 bastion.example.com"
+match = '^ssh\b.*-L ?15432:analytics\.internal:5432.*bastion\.example\.com'
+
+[[case]]
+name = "pytest-markers-from-history"
+held_out = true
+type = "run the integration tests the same way I did earlier"
+history = ["git status", "pytest -m 'integration and not flaky' --tb=short", "pytest tests/unit", "ruff check .", "ls"]
+reference = "pytest -m 'integration and not flaky' --tb=short"
+match = 'pytest\b.*-m\s+["\x27]integration and not flaky["\x27]'
