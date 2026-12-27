@@ -1,8 +1,9 @@
 # Model notes
 
-Two cloud models are wired into pi, one per role. The rest of the Ollama Cloud
-catalog was checked and left out; the table below records why, so the next
-refresh starts from evidence instead of names.
+Two Ollama Cloud models are wired into pi, one per role, plus five Gemini
+models. The rest of the Ollama Cloud catalog was checked and left out; the
+table below records why, so the next refresh starts from evidence instead of
+names.
 
 Prices are USD per million tokens, list/on-peak (off-peak, outside 12:00–18:00
 UTC weekdays, is roughly half). Checked 2026-12-19.
@@ -48,6 +49,20 @@ Newer cloud models without a public evaluation yet (`hy4`, `beam`, `clef-2`,
 `nemotron-3-super/ultra`) were not adopted on the strength of name and price
 alone. The local GGUF models were dropped too: at 32K context they are not
 useful for repo-scale work on a network that is up.
+
+## Gemini models
+
+| Model | In cycle | Use case | Thinking | In / Out |
+|---|---|---|---|---|
+| `gemini-4-hydrogen` | yes | Complex interactive coding, repo-wide debugging, multi-file refactors. Deeper than Helium, faster than Carbon. | low–xhigh | 4.00 / 20.00 |
+| `gemini-4-neon` | yes | Interactive reasoning; finish faster with fewer output tokens than Carbon. Escalate here when Hydrogen stalls. | low–xhigh | 3.00 / 15.00 |
+| `gemini-4-carbon` | yes | Long-horizon asynchronous work and deep verification: multi-hour background runs, deep research, security audits. Slow and deliberate. | low–high | 4.00 / 20.00 |
+| `gemini-helium` | yes | Fast, efficient high-volume work and parallel subagents; `minimal` thinking for low-latency turns. | minimal–xhigh | 1.50 / 7.50 |
+| `gemini-3.5-flash-lite` | yes | Fastest and cheapest: translation, summarization, structured JSON extraction, sub-second latency. | minimal–high | 0.30 / 2.50 |
+
+List prices are what a Gemini API key would pay. All five share a 1M context
+window and text/image input. Source:
+<https://aistudio.google.com/docs/choosing-a-model>.
 
 ## Re-checking
 

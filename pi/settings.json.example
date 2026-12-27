@@ -4,7 +4,12 @@
   "defaultThinkingLevel": "medium",
   "enabledModels": [
     "ollama/deepseek-v4.1-flash:1214:cloud",
-    "ollama/kimi-k3.1-pro:cloud"
+    "ollama/kimi-k3.1-pro:cloud",
+    "google-ai-ultra/gemini-4-hydrogen",
+    "google-ai-ultra/gemini-4-neon",
+    "google-ai-ultra/gemini-4-carbon",
+    "google-ai-ultra/gemini-helium",
+    "google-ai-ultra/gemini-3.5-flash-lite"
   ],
   "theme": "light",
   "skills": [
