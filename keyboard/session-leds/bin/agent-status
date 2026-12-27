@@ -133,9 +133,9 @@ def current_tmux_session():
 
 
 # Claude Code panes report the CLI's version string (e.g. "2.1.220")
-# as pane_current_command; accept claude/node as fallbacks, and pi,
-# whose agent-status extension reports through the same events
-_CLAUDE_CMD = re.compile(r"^(\d+\.\d+\.\d+|claude|node|pi)$")
+# as pane_current_command; accept claude/node as fallbacks, plus pi and agy,
+# whose hooks/extensions report through the same events
+_CLAUDE_CMD = re.compile(r"^(\d+\.\d+\.\d+|claude|node|pi|agy)$")
 
 _PANE_FORMAT = "\t".join(["#{pane_id}", "#{pane_pid}", "#{pane_current_command}",
                           "#{@agent_name}", "#{@agent_spawned_by}"])

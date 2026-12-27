@@ -1,0 +1,16 @@
+{
+  "colorScheme": "acme-hbz",
+  "editorMode": "vim",
+  "vimInsertFirst": true,
+  "notifications": true,
+  "usageIndicators": [
+    "context",
+    "quota",
+    "reset"
+  ],
+  "statusLine": {
+    "type": "command",
+    "command": "~/.gemini/antigravity-cli/hooks/statusline.sh",
+    "stack_with_default": true
+  }
+}

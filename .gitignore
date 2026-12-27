@@ -19,12 +19,14 @@ keyboard/session-leds/agent-deck/target/
 zcc/target/
 __pycache__/
 
-# Live settings — the tools and local edits write to them; `make claude` / `make pi`
+# Live settings — the tools and local edits write to them; `make claude` / `make pi` / `make agy`
 # three-way merge the committed .example into them (.applied is the last merged baseline)
 claude/settings.json
 claude/settings.json.applied
 pi/settings.json
 pi/settings.json.applied
+agy/settings.json
+agy/settings.json.applied
 
 # Skill npm dependencies (installed at setup time)
 node_modules/

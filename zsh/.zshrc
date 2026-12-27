@@ -150,6 +150,7 @@ _agent_listed() {
   "$@"
 }
 claude() { _agent_listed command claude "$@"; }
+agy() { _agent_listed command agy "$@"; }
 # a shell from before pi was a function still has it as an alias, which would
 # expand inside the definition on a re-source
 unalias pi 2>/dev/null

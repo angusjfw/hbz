@@ -2,7 +2,7 @@ DIR=$(shell pwd)
 N_PREFIX ?= $(HOME)/.n
 WT_VERSION ?= 0.80.0
 
-.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi debian firmware zcc zcc-test zcc-eval help
+.PHONY: install mac arch wsl common zsh vim nvim tmux ghostty ai claude agy browser worktrunk npm pi brew brew-check git vscode macos-defaults z dircolors sway konsole mako wallpapers session-leds agent-deck agent-deck-windows agent-deck-daemon apt node rpi debian firmware zcc zcc-test zcc-eval help
 
 install: mac ## Default target: full macOS install
 
@@ -161,7 +161,7 @@ define prune-links
 	for l in $(1)/*; do if [ -L "$$l" ] && [ ! -e "$$l" ]; then case "$$(readlink "$$l")" in ${DIR}/*) rm "$$l";; esac; fi; done
 endef
 
-# Shared agent skills, for Claude Code and pi alike: each subdir under agents/skills/
+# Shared agent skills, for Claude Code, pi, and agy alike: each subdir under agents/skills/
 # becomes <dir>/<name>, and links to skills since removed here are dropped. amx goes
 # on PATH for its skills, pane-team and the session hooks, and moves any state left
 # from its claude-manager days.
@@ -180,7 +180,22 @@ define link-skills
 	~/.local/bin/amx migrate
 endef
 
-ai: claude pi browser ## Set up both coding agents: Claude Code and pi
+ai: claude pi agy browser ## Set up coding agents: Claude Code, pi, and Antigravity CLI
+
+agy: ## Symlink Antigravity CLI config (instructions, settings, hooks, themes, skills)
+	mkdir -p ~/.gemini/config/skills ~/.gemini/antigravity-cli/hooks ~/.gemini/antigravity-cli/themes
+	ln -sf ${DIR}/agents/AGENTS.md ~/.gemini/config/AGENTS.md
+	@# settings — live file is gitignored (agy and local edits write to it); three-way merge
+	@# the committed baseline into it, so baseline changes land and local changes survive
+	@${DIR}/scripts/merge-settings.py ${DIR}/agy/settings.json.example ${DIR}/agy/settings.json --target ~/.gemini/antigravity-cli/settings.json
+	ln -sf ${DIR}/agy/settings.json ~/.gemini/antigravity-cli/settings.json
+	@# hooks + themes
+	ln -sf ${DIR}/agy/hooks.json ~/.gemini/config/hooks.json
+	for f in ${DIR}/agy/hooks/*; do ln -sf "$$f" ~/.gemini/antigravity-cli/hooks/; done
+	$(call prune-links,~/.gemini/antigravity-cli/hooks)
+	for f in ${DIR}/agy/themes/*; do ln -sf "$$f" ~/.gemini/antigravity-cli/themes/; done
+	$(call prune-links,~/.gemini/antigravity-cli/themes)
+	$(call link-skills,~/.gemini/config/skills)
 
 claude: ## Symlink Claude Code config (instructions, settings, hooks, skills)
 	@# instructions

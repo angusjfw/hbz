@@ -74,10 +74,10 @@ class AgentPanes(Base):
         self.assertEqual(self.st.agent_panes(rows, listing),
                          {"%1": True, "%2": False, "%3": True})
 
-    def test_child_by_path_and_pi(self):
-        rows = [("%1", "100", "bash"), ("%2", "200", "bash")]
+    def test_child_by_path_and_pi_and_agy(self):
+        rows = [("%1", "100", "bash"), ("%2", "200", "bash"), ("%3", "300", "agy")]
         listing = "100 /opt/homebrew/bin/node\n200 pi\n"
-        self.assertEqual(self.st.agent_panes(rows, listing), {"%1": True, "%2": True})
+        self.assertEqual(self.st.agent_panes(rows, listing), {"%1": True, "%2": True, "%3": True})
 
     def test_grandchildren_and_lookalikes_dont(self):
         rows = [("%1", "100", "bash")]

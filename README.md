@@ -18,7 +18,7 @@ differences handled with conditional sourcing in shared files.
 ##### 📦 Common
 `zsh/`, `vim/`, `tmux/`, `git/`, `vscode/` — shared across platforms.
 
-`agents/`, `claude/`, `pi/` — AI tool config, symlinked to `~/.claude/` and `~/.pi/agent/`. Skills in `agents/skills/` are shared by both.
+`agents/`, `claude/`, `pi/`, `agy/` — AI tool config, symlinked to `~/.claude/`, `~/.pi/agent/`, and `~/.gemini/`. Skills in `agents/skills/` are shared across all three.
 
 `zcc/` — command suggestions in zsh from an LLM, as ghost text.
 
