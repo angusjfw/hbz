@@ -266,7 +266,7 @@ class Lookups(BinaryTest):
 class Replies(BinaryTest):
     def test_suggestions_that_would_mislead_are_dropped(self):
         home = self.home()
-        home.model((".", {"commands": ["ls \u202egpj.x", "ls\nrm x", "\u001b[2Kls", "ls -l", "ls -l", "ls"]}))
+        home.model((".", {"commands": ["ls \u202egpj.x", "ls\nrm x", "\u001b[2Kls", "curl -H <secret-1>", "ls -l", "ls -l", "ls"]}))
         self.assertEqual(home.suggest("ls"), ["ok", "ls -l"])
 
     def test_a_reply_that_makes_no_sense(self):

@@ -26,6 +26,7 @@ SUBSTRING_SEARCH = Path.home() / ".zsh-history-substring-search.zsh"
 PURE_FPATH = next(
     (p for p in (
         BREW / "share/zsh/site-functions",
+        Path.home() / ".npm-global/lib/node_modules/pure-prompt",
         Path.home() / ".npm-global/lib/node_modules/pure-prompt/functions",
     ) if (p / "prompt_pure_setup").exists()),
     None,

@@ -184,7 +184,11 @@ fn usable(raw: Vec<String>, secrets: &Secrets, request: &Request, line: &Line) -
     let typed = &request.buffer;
     let indent = &typed[..typed.len() - typed.trim_start().len()];
     for text in raw.iter().filter_map(|text| prompt::command(text)) {
-        let command = format!("{indent}{}", secrets.restore(&text));
+        let restored = secrets.restore(&text);
+        if has_unresolved_secret(&restored) {
+            continue;
+        }
+        let command = format!("{indent}{restored}");
         let clean = Clean::new(&text);
         let repeat = commands.contains(&command) || (request.more && line.suggested().any(|s| *s == clean));
         if !repeat && command != typed.trim_end() {
@@ -193,6 +197,20 @@ fn usable(raw: Vec<String>, secrets: &Secrets, request: &Request, line: &Line) -
         }
     }
     (shown, commands)
+}
+
+fn has_unresolved_secret(text: &str) -> bool {
+    let mut rest = text;
+    while let Some((_, after)) = rest.split_once("<secret-") {
+        if let Some((digits, _)) = after.split_once('>')
+            && !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
+        rest = after;
+    }
+    false
 }
 
 /// Appends each exchange to the file named in `ZCC_TRACE`, for tests and evals.
