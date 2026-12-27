@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Antigravity CLI statusLine.
-# Layout: [title] · cwd branch[*][wt] · ctx % [(window)] · [cache % hit] ·
-#         [↑in ↓out] · [quota % (reset)] · model effort · [sandbox] · [counts]
+# Layout: [vim] · [title] · cwd branch · ctx % [/window] · [cache % hit] ·
+#         [↑in ↓out] · [$cost] · [quota] · model [effort] · [mode/agent/badges]
 #
-# Designed to stack cleanly with agy's default status bar (stack_with_default: true)
-# or stand alone, surfacing every field agy emits on stdin.
+# Matches claude/hooks/statusline.sh and pi/extensions/footer.ts while surfacing
+# the Antigravity-native JSON fields documented at antigravity.google/docs/cli/statusline.
 
 set -u
 
@@ -34,7 +34,7 @@ level() {
 }
 
 fmt_tokens() {
-  local n=$1
+  local n=${1%%.*}
   if   (( n >= 1000000 )); then awk -v n="$n" 'BEGIN { printf "%.1fM", n / 1000000 }'
   elif (( n >= 10000 ));   then awk -v n="$n" 'BEGIN { printf "%.0fk", n / 1000 }'
   elif (( n >= 1000 ));    then awk -v n="$n" 'BEGIN { printf "%.1fk", n / 1000 }'
@@ -42,18 +42,26 @@ fmt_tokens() {
   fi
 }
 
+fmt_dur() {
+  local s=${1%%.*}
+  if   (( s >= 86400 )); then printf '%dd%dh' $(( s / 86400 )) $(( (s % 86400) / 3600 ))
+  elif (( s >= 3600 ));  then printf '%dh%dm' $(( s / 3600 )) $(( (s % 3600) / 60 ))
+  elif (( s >= 60 ));    then printf '%dm' $(( s / 60 ))
+  else                        printf '%ds' "$s"
+  fi
+}
+
+vim_mode=$(jqr '.vim.mode')
 title=$(jqr '.conversation_title')
 cwd=$(jqr '.workspace.current_dir')
 [ -z "$cwd" ] && cwd=$(jqr '.cwd')
 disp_cwd=${cwd/#$HOME/\~}
 
-branch=$(jqr '.vcs.branch')
-dirty=$(jqr '.vcs.dirty')
-if [ -z "$branch" ] && [ -n "$cwd" ]; then
+branch=""
+if [ -n "$cwd" ]; then
   branch=$(git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null \
         || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
 fi
-wt=$(jqr '.workspace.git_worktree')
 
 # context window & token stats
 pct=$(jqr '.context_window.used_percentage')
@@ -65,37 +73,52 @@ cur_in=$(jqr '.context_window.current_usage.input_tokens')
 cur_cr=$(jqr '.context_window.current_usage.cache_read_input_tokens')
 cur_cw=$(jqr '.context_window.current_usage.cache_creation_input_tokens')
 
-# quota (when emitted on stdin)
-quota_rem=$(jqr '.quota.remaining_percentage')
-quota_rem=${quota_rem%%.*}
-quota_reset=$(jqr '.quota.reset_countdown')
+# estimated spend
+cost_usd=$(jqr '.cost.total_usd')
 
-# model (object or string)
-model=$(jqr 'if (.model | type) == "object" then (.model.display_name // .model.id) elif (.model | type) == "string" then .model else empty end')
-effort=$(jqr 'if (.model | type) == "object" then .model.effort else empty end')
+# quota: map of bucket -> {remaining_fraction, reset_in_seconds, disabled}
+# show the most constrained active bucket
+quota_line=$(printf '%s' "$input" | jq -r '
+  (.quota // {}) | to_entries
+  | map(select((.value.disabled // false) | not) | select(.value.remaining_fraction != null))
+  | sort_by(.value.remaining_fraction)
+  | first // empty
+  | "\((.value.remaining_fraction * 100) | floor)\t\(.value.reset_in_seconds // "")"
+' 2>/dev/null)
 
-# agy runtime state
+# model & effort (skip appending effort if display_name already contains it)
+model=$(jqr '.model.display_name // .model.id')
+effort=$(jqr '.model.effort')
+
+# runtime state
+cycle_mode=$(jqr '.cycle_mode')
+agent_name=$(jqr '.agent.name')
 sandbox=$(jqr '.sandbox.enabled')
-bg_tasks=$(jqr '.bg_tasks // .task_count')
-subagents=$(jqr 'if (.subagents | type) == "array" then (.subagents | length) elif (.subagents | type) == "number" then .subagents else empty end')
+task_count=$(jqr '.task_count')
 artifacts=$(jqr '.artifact_count')
+pending=$(jqr '.pending_input_count')
+running_subs=$(printf '%s' "$input" | jq -r '[(.subagents // [])[] | select(.status == "running")] | length' 2>/dev/null)
 
 line="${PREFIX}"
+if [ -n "$vim_mode" ]; then
+  case "$vim_mode" in
+    INSERT) line+="${G}${vim_mode}${RST}${SEP}" ;;
+    VISUAL*) line+="${M}${vim_mode}${RST}${SEP}" ;;
+    *) line+="${B}${vim_mode}${RST}${SEP}" ;;
+  esac
+fi
+
 [ -n "$title" ] && line+="${NAME}${title}${RST}${SEP}"
 
 line+="${DIR}${disp_cwd}"
-if [ -n "$branch" ]; then
-  line+=" ${branch}"
-  [ "$dirty" = "true" ] && line+="*"
-fi
-[ -n "$wt" ] && line+=" (${wt})"
+[ -n "$branch" ] && line+=" ${branch}"
 line+="${RST}"
 
 # context usage
 if [ -n "$pct" ]; then
   line+="${SEP}${D}ctx${RST} $(level "$pct")${pct}%${RST}"
   if [ -n "$win_size" ] && (( win_size > 0 )); then
-    line+=" ${D}/$(fmt_tokens "$win_size")${RST}"
+    line+="${D}/$(fmt_tokens "$win_size")${RST}"
   fi
 fi
 
@@ -118,28 +141,47 @@ if [ -n "$out_tok" ] && (( out_tok > 0 )); then
 fi
 [ -n "$tok_seg" ] && line+="${SEP}${D}${tok_seg}${RST}"
 
+# cost
+if [ -n "$cost_usd" ] && awk -v c="$cost_usd" 'BEGIN { exit !(c > 0) }'; then
+  line+="${SEP}${D}\$$(awk -v c="$cost_usd" 'BEGIN { printf "%.2f", c }')${RST}"
+fi
+
 # quota remaining & reset
-if [ -n "$quota_rem" ]; then
-  quota_used=$(( 100 - quota_rem ))
-  qseg="${D}quota${RST} $(level "$quota_used")${quota_rem}%${RST}"
-  [ -n "$quota_reset" ] && qseg+=" ${D}(${quota_reset})${RST}"
-  line+="${SEP}${qseg}"
+if [ -n "$quota_line" ]; then
+  IFS=$'\t' read -r qrem qsec <<< "$quota_line"
+  if [ -n "$qrem" ]; then
+    qused=$(( 100 - qrem ))
+    qseg="${D}quota${RST} $(level "$qused")${qrem}%${RST}"
+    if [ -n "$qsec" ] && (( ${qsec%%.*} > 0 )); then
+      qseg+=" ${D}($(fmt_dur "$qsec"))${RST}"
+    fi
+    line+="${SEP}${qseg}"
+  fi
 fi
 
 # model & effort
 if [ -n "$model" ] || [ -n "$effort" ]; then
   line+="${SEP}"
   [ -n "$model" ] && line+="${B}${C}${model}${RST}"
-  [ -n "$model" ] && [ -n "$effort" ] && line+=" "
-  [ -n "$effort" ] && line+="${C}${effort}${RST}"
+  if [ -n "$effort" ]; then
+    model_lc=${model,,}
+    effort_lc=${effort,,}
+    if [[ "$model_lc" != *"($effort_lc)"* ]]; then
+      [ -n "$model" ] && line+=" "
+      line+="${C}${effort}${RST}"
+    fi
+  fi
 fi
 
 # runtime badges (only when active/non-zero)
 badges=()
+[ -n "$cycle_mode" ] && badges+=("${Y}${cycle_mode}${RST}")
+[ -n "$agent_name" ] && badges+=("${D}@${agent_name}${RST}")
 [ "$sandbox" = "true" ] && badges+=("${D}sandbox${RST}")
-[ -n "$subagents" ] && (( subagents > 0 )) && badges+=("${M}${subagents} sub${RST}")
-[ -n "$bg_tasks" ] && (( bg_tasks > 0 )) && badges+=("${Y}${bg_tasks} bg${RST}")
+[ -n "$running_subs" ] && (( running_subs > 0 )) && badges+=("${M}${running_subs} sub${RST}")
+[ -n "$task_count" ] && (( task_count > 0 )) && badges+=("${Y}${task_count} bg${RST}")
 [ -n "$artifacts" ] && (( artifacts > 0 )) && badges+=("${D}${artifacts} art${RST}")
+[ -n "$pending" ] && (( pending > 0 )) && badges+=("${D}${pending} queued${RST}")
 if (( ${#badges[@]} > 0 )); then
   line+="${SEP}$(IFS=' '; echo "${badges[*]}")"
 fi
