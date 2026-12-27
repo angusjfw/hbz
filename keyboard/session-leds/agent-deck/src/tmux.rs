@@ -143,9 +143,9 @@ pub fn focused_sessions() -> HashSet<String> {
 }
 
 /// Agent panes report the CLI's version string (e.g. "2.1.220") as
-/// pane_current_command; claude, node and pi are the named fallbacks.
+/// pane_current_command; claude, node, pi and agy are the named fallbacks.
 pub fn looks_like_claude(cmd: &str) -> bool {
-    if cmd == "claude" || cmd == "node" || cmd == "pi" {
+    if cmd == "claude" || cmd == "node" || cmd == "pi" || cmd == "agy" {
         return true;
     }
     let mut parts = cmd.split('.');
@@ -178,6 +178,8 @@ mod tests {
         assert!(looks_like_claude("claude"));
         assert!(looks_like_claude("node"));
         assert!(looks_like_claude("pi"));
+        assert!(looks_like_claude("agy"));
+        assert!(!looks_like_claude("agy-helper"));
         assert!(!looks_like_claude("zsh"));
         assert!(!looks_like_claude("pico"));
         assert!(!looks_like_claude("2.1"));
