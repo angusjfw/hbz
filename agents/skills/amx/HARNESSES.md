@@ -130,7 +130,8 @@ Read this when Claude is the chosen harness, not as a reason to choose it.
 - Session hooks: `SessionStart` in `~/.gemini/config/hooks.json` runs
   `amx hook --harness agy`. There is no `SessionEnd` hook (auto-registered
   entries stay until `amx reconcile` / `amx reg rm`) and no `Notification`
-  hook (permission prompts stay `working` in `agent-status`).
+  hook (`agent-deck` surfaces waiting prompts as `needs_input` from
+  `agy`'s pane title).
 - Workspace trust: a spawn into an untrusted directory stops on the
   "Do you trust the contents of this project?" dialog before hooks run.
   The amx wrapper lists the session as `starting`; capture the pane to

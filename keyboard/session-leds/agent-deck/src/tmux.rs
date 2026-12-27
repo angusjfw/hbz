@@ -4,8 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 pub struct Pane {
+    pub id: String,
     pub pid: u32,
     pub command: String,
+    pub title: String,
 }
 
 pub enum Panes {
@@ -17,6 +19,15 @@ pub enum Panes {
     Unavailable,
 }
 
+fn parse_pane_line(line: &str) -> Option<Pane> {
+    let mut parts = line.splitn(4, '\t');
+    let id = parts.next()?.trim().to_string();
+    let pid = parts.next()?.trim().parse().ok()?;
+    let command = parts.next()?.trim().to_string();
+    let title = parts.next().unwrap_or("").trim().to_string();
+    Some(Pane { id, pid, command, title })
+}
+
 pub fn pane_commands(session: &str) -> Panes {
     let out = crate::wsl::command("tmux")
         .args([
@@ -25,20 +36,14 @@ pub fn pane_commands(session: &str) -> Panes {
             "-t",
             &format!("={session}"),
             "-F",
-            "#{pane_pid} #{pane_current_command}",
+            "#{pane_id}\t#{pane_pid}\t#{pane_current_command}\t#{pane_title}",
         ])
         .output();
     match out {
         Ok(out) if out.status.success() => Panes::Commands(
             String::from_utf8_lossy(&out.stdout)
                 .lines()
-                .filter_map(|line| {
-                    let (pid, command) = line.split_once(' ')?;
-                    Some(Pane {
-                        pid: pid.parse().ok()?,
-                        command: command.trim().to_string(),
-                    })
-                })
+                .filter_map(parse_pane_line)
                 .collect(),
         ),
         Ok(_) => Panes::Missing,
@@ -46,20 +51,42 @@ pub fn pane_commands(session: &str) -> Panes {
     }
 }
 
-/// Whether an agent runs as a direct child of one of these panes. A
+/// Whether an agy or other agent runs as a direct child of these panes. A
 /// wrapper shell keeps the pane's foreground process group, so tmux
 /// names the shell (amx runs agents under `/bin/sh`, which is bash on
 /// macOS) and the agent only shows up as its child.
-pub fn agent_child(panes: &[Pane]) -> bool {
+pub fn agent_child_kinds(panes: &[Pane]) -> (bool, bool) {
     let Ok(out) = crate::wsl::command("ps")
         .args(["-A", "-o", "ppid=,comm="])
         .output()
     else {
-        return false;
+        return (false, false);
     };
     let pids: HashSet<u32> = panes.iter().map(|p| p.pid).collect();
-    child_commands(&String::from_utf8_lossy(&out.stdout), &pids)
-        .any(looks_like_claude)
+    let mut has_agy = false;
+    let mut has_other = false;
+    for cmd in child_commands(&String::from_utf8_lossy(&out.stdout), &pids) {
+        if cmd == "agy" {
+            has_agy = true;
+        } else if looks_like_claude(cmd) {
+            has_other = true;
+        }
+    }
+    (has_agy, has_other)
+}
+
+/// Antigravity CLI prepends `⚑ 1 needs you` / `⚑ <n> need you` to the
+/// pane title while waiting on approval, a question, or a subagent prompt.
+pub fn agy_needs_input(title: &str) -> bool {
+    let Some(rest) = title.strip_prefix("⚑ ") else {
+        return false;
+    };
+    let digits_end = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits_end == 0 || rest[..digits_end].parse::<u32>().unwrap_or(0) == 0 {
+        return false;
+    }
+    let after = &rest[digits_end..];
+    after.starts_with(" needs you") || after.starts_with(" need you")
 }
 
 /// Commands of the children of `pids` in a `ps -o ppid=,comm=` listing,
@@ -159,7 +186,7 @@ pub fn looks_like_claude(cmd: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{child_commands, looks_like_claude};
+    use super::{agy_needs_input, child_commands, looks_like_claude, parse_pane_line};
     use std::collections::HashSet;
 
     #[test]
@@ -186,5 +213,28 @@ mod tests {
         assert!(!looks_like_claude("2.1.220.1"));
         assert!(!looks_like_claude("2.1.x"));
         assert!(!looks_like_claude(""));
+    }
+
+    #[test]
+    fn agy_waiting_title_is_recognised() {
+        assert!(agy_needs_input(
+            "⚑ 1 needs you · Antigravity CLI · Set up WSL journal workspace"
+        ));
+        assert!(agy_needs_input("⚑ 1 needs you"));
+        assert!(agy_needs_input("⚑ 2 need you · Antigravity CLI · Review"));
+        assert!(agy_needs_input("⚑ 12 need you"));
+        assert!(!agy_needs_input("Antigravity CLI · Fix needs you bug"));
+        assert!(!agy_needs_input("⚑ 0 needs you"));
+        assert!(!agy_needs_input("⚑ needs you"));
+        assert!(!agy_needs_input(""));
+    }
+
+    #[test]
+    fn pane_lines_preserve_spaces_in_title() {
+        let pane = parse_pane_line("%1\t58037\tagy\t⚑ 1 needs you · Antigravity CLI").unwrap();
+        assert_eq!(pane.id, "%1");
+        assert_eq!(pane.pid, 58037);
+        assert_eq!(pane.command, "agy");
+        assert_eq!(pane.title, "⚑ 1 needs you · Antigravity CLI");
     }
 }

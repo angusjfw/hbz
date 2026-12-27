@@ -617,11 +617,16 @@ def cmd_unstart():
     return 0
 
 
-def cmd_set(tmux_session, state, pane=None):
+def cmd_set(tmux_session, state, pane=None, only_if=None):
     """Set a pane's state, or with no pane the session's top-level one
-    (as readers from before per-pane rows ask)."""
+    (as readers from before per-pane rows ask). With only_if, only
+    transition rows still in that state (like demote, to avoid racing hooks)."""
     if state not in STATES:
         print(f"unknown state {state!r}, want one of {', '.join(STATES)}",
+              file=sys.stderr)
+        return 1
+    if only_if is not None and only_if not in STATES:
+        print(f"unknown state {only_if!r}, want one of {', '.join(STATES)}",
               file=sys.stderr)
         return 1
     with store_lock():
@@ -632,9 +637,29 @@ def cmd_set(tmux_session, state, pane=None):
             if not rows:
                 print(f"no pane {pane} listed in {tmux_session!r}", file=sys.stderr)
                 return 1
+            changed = False
             for r in rows:
-                r["state"] = state
+                if only_if is None or r.get("state") == only_if:
+                    r["state"] = state
+                    changed = True
+            if not changed:
+                return 0
             settle(entry, tmux_session)
+        elif only_if is not None:
+            if not entry:
+                return 0
+            changed = False
+            for r in rows_of(entry):
+                if r.get("state") == only_if:
+                    r["state"] = state
+                    changed = True
+            if entry.get("state") == only_if:
+                entry["state"] = state
+                changed = True
+            if not changed:
+                return 0
+            if per_pane(entry):
+                settle(entry, tmux_session)
         else:
             entry = entry or {"tmux_session": tmux_session,
                               "slot": assign_slot(tmux_session, entries, primary=True),
@@ -797,8 +822,13 @@ def main():
         return cmd_start()
     if cmd == "unstart" and not rest:
         return cmd_unstart()
-    if cmd == "set" and len(rest) in (2, 3):
-        return cmd_set(*rest)
+    if cmd == "set":
+        only_if = None
+        if len(rest) >= 2 and rest[-2] == "--if":
+            only_if = rest[-1]
+            rest = rest[:-2]
+        if len(rest) in (2, 3):
+            return cmd_set(*rest, only_if=only_if)
     if cmd == "list":
         return cmd_list()
     if cmd == "clear" and len(rest) <= 1:
@@ -812,7 +842,7 @@ def main():
     if cmd == "slot" and len(rest) == 2:
         return cmd_slot(*rest)
     print("usage: agent-status event|start|unstart|list"
-          "|set <session> <state> [pane]|demote <session> [pane]"
+          "|set <session> <state> [pane] [--if <state>]|demote <session> [pane]"
           "|drop <session> [pane]|clear [name]|park <name>|slot <name> <n>",
           file=sys.stderr)
     return 1

@@ -112,13 +112,38 @@ pub fn read(health: &mut Health) -> Snapshot {
         // and takes it back if the agent exits unheard).
         // Shown at once and persisted by the CLI, so the switcher and
         // `agent-status list` agree with the LEDs.
-        if health == Alive::NoClaude && !matches!(state, Some(State::Off | State::Starting)) {
-            state = Some(State::Error);
-            if entry.state.as_deref() != Some(State::Error.as_str())
-                && let Some(session) = &session
-            {
-                ask(&["set", session, State::Error.as_str()]);
+        match &health {
+            Alive::NoClaude if !matches!(state, Some(State::Off | State::Starting)) => {
+                state = Some(State::Error);
+                if entry.state.as_deref() != Some(State::Error.as_str())
+                    && let Some(session) = &session
+                {
+                    ask(&["set", session, State::Error.as_str()]);
+                }
             }
+            // agy has no Notification hook; surface its `⚑ <n> need(s) you`
+            // pane title as needs_input, and clear it once the title clears.
+            Alive::NeedsInput(pane_id) if !matches!(state, Some(State::Off)) => {
+                state = Some(State::NeedsInput);
+                if entry.state.as_deref() != Some(State::NeedsInput.as_str())
+                    && let Some(session) = &session
+                {
+                    ask(&["set", session, State::NeedsInput.as_str(), pane_id]);
+                }
+            }
+            Alive::AgyOnly if state == Some(State::NeedsInput) => {
+                state = Some(State::Working);
+                if let Some(session) = &session {
+                    ask(&[
+                        "set",
+                        session,
+                        State::Working.as_str(),
+                        "--if",
+                        State::NeedsInput.as_str(),
+                    ]);
+                }
+            }
+            _ => {}
         }
 
         let Some(slot) = entry.slot.filter(|s| (1..=config::MAX_SLOTS).contains(s)) else {
@@ -185,11 +210,16 @@ fn read_entry(path: &Path) -> Option<Entry> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-/// Whether a tmux session is around, and whether Claude is still in it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Whether a tmux session is around, whether an agent is still in it,
+/// and whether an agy pane's title signals it is waiting on the user.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Alive {
     No,
     WithClaude,
+    /// Only agy pane(s) run in this session, and none are waiting on input.
+    AgyOnly,
+    /// An agy pane's title reports `⚑ <n> need(s) you`.
+    NeedsInput(String),
     NoClaude,
 }
 
@@ -209,11 +239,11 @@ impl Health {
         if let Some((alive, at)) = self.cache.get(session)
             && at.elapsed() < config::HEALTH_TTL
         {
-            return *alive;
+            return alive.clone();
         }
         let alive = probe(session);
         self.cache
-            .insert(session.to_string(), (alive, Instant::now()));
+            .insert(session.to_string(), (alive.clone(), Instant::now()));
         alive
     }
 
@@ -227,12 +257,27 @@ impl Health {
 fn probe(session: &str) -> Alive {
     match tmux::pane_commands(session) {
         Panes::Missing => Alive::No,
-        Panes::Commands(panes) if panes.iter().any(|p| tmux::looks_like_claude(&p.command)) => {
-            Alive::WithClaude
+        Panes::Commands(panes) => {
+            let mut has_agy = panes.iter().any(|p| p.command == "agy");
+            let mut has_other = panes
+                .iter()
+                .any(|p| p.command != "agy" && tmux::looks_like_claude(&p.command));
+            // only when no pane names an agent: it costs a ps listing
+            if !has_agy && !has_other {
+                (has_agy, has_other) = tmux::agent_child_kinds(&panes);
+            }
+            if !has_agy && !has_other {
+                return Alive::NoClaude;
+            }
+            if let Some(waiting) = panes.iter().find(|p| tmux::agy_needs_input(&p.title)) {
+                return Alive::NeedsInput(waiting.id.clone());
+            }
+            if has_agy && !has_other {
+                Alive::AgyOnly
+            } else {
+                Alive::WithClaude
+            }
         }
-        // only when no pane names an agent: it costs a ps listing
-        Panes::Commands(panes) if tmux::agent_child(&panes) => Alive::WithClaude,
-        Panes::Commands(_) => Alive::NoClaude,
         // tmux itself wouldn't run: that's no evidence a session died, and
         // GC deletes state, so assume the best
         Panes::Unavailable => Alive::WithClaude,

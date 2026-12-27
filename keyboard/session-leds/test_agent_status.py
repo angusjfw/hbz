@@ -313,6 +313,22 @@ class Renderer(Base):
         self.st.cmd_drop("s", "%2")
         self.assertEqual(set(self.rows()), {"s"})
 
+    def test_set_only_if_avoids_racing_newer_state(self):
+        self.pane("%1", name="s")
+        self.pane("%2", name="s-api")
+        self.event("UserPromptSubmit", "a", "%1")
+        self.event("Stop", "b", "%2")
+        self.assertEqual(self.st.cmd_set("s", "needs_input", "%1"), 0)
+        self.assertEqual(self.entry()["state"], "needs_input")
+        # Session-wide conditional clear flips only the needs_input pane, keeping %2 done.
+        self.assertEqual(self.st.cmd_set("s", "working", only_if="needs_input"), 0)
+        self.assertEqual((self.rows()["s"]["state"], self.rows()["s-api"]["state"]), ("working", "done"))
+        self.assertEqual(self.entry()["state"], "working")
+        # Once %1 has finished, a stale conditional clear does not overwrite done.
+        self.event("Stop", "a", "%1")
+        self.assertEqual(self.st.cmd_set("s", "working", "%1", only_if="needs_input"), 0)
+        self.assertEqual(self.rows()["s"]["state"], "done")
+
     def test_list_indents_workers(self):
         self.pane("%1", name="s")
         self.pane("%2", name="s-api", by="s")
