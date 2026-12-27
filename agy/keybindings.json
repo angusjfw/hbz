@@ -1,0 +1,5 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/keybindings.json",
+  "vim.insert.submit": ["ctrl+enter", "enter"],
+  "vim.normal.submit": ["ctrl+enter", "enter"]
+}

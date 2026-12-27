@@ -189,6 +189,7 @@ agy: ## Symlink Antigravity CLI config (instructions, settings, hooks, themes, s
 	@# the committed baseline into it, so baseline changes land and local changes survive
 	@${DIR}/scripts/merge-settings.py ${DIR}/agy/settings.json.example ${DIR}/agy/settings.json --target ~/.gemini/antigravity-cli/settings.json
 	ln -sf ${DIR}/agy/settings.json ~/.gemini/antigravity-cli/settings.json
+	ln -sf ${DIR}/agy/keybindings.json ~/.gemini/antigravity-cli/keybindings.json
 	@# hooks + themes
 	ln -sf ${DIR}/agy/hooks.json ~/.gemini/config/hooks.json
 	for f in ${DIR}/agy/hooks/*; do ln -sf "$$f" ~/.gemini/antigravity-cli/hooks/; done
