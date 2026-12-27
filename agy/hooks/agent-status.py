@@ -23,7 +23,11 @@ def main():
         hook = {}
 
     # Always respond with valid empty JSON before/regardless of forwarding.
-    if os.environ.get("TMUX") and os.environ.get("TMUX_PANE") and BIN.is_file():
+    # Ignore subagent lifecycle hooks so nested turns don't overwrite pane state.
+    cid = hook.get("conversationId") or ""
+    root = os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or ""
+    is_subagent = bool(root and cid and root != cid)
+    if not is_subagent and os.environ.get("TMUX") and os.environ.get("TMUX_PANE") and BIN.is_file():
         event = hook.get("hookEventName", "")
         mapped = None
         if event == "SessionStart":

@@ -34,6 +34,15 @@
       }
     ]
   },
+  "amx": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "~/.local/bin/amx hook --harness agy",
+        "timeout": 5
+      }
+    ]
+  },
   "notify": {
     "Stop": [
       {
