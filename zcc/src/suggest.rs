@@ -128,34 +128,75 @@ async fn answer(
 
     let global = perms.check(&Source::GlobalHistory) == Access::Yes;
     let matches = Clean::new(&history::search(request.history(global), &request.buffer, MATCHES).join("\n"));
+    let deep = request.deep || request.refine || (request.more && config.deep_on_more);
+    // Background refine solves the current buffer fresh without anchoring on
+    // the fast model's guess for the same text, while still deduplicating against
+    // what is already shown.
+    let mut prompt_line = if request.refine {
+        let mut copy = Line::default();
+        copy.context = line.context.clone();
+        copy.turns = line
+            .turns
+            .iter()
+            .filter(|t| !matches!(t, Turn::Asked { typed: prev, .. } if *prev == typed))
+            .cloned()
+            .collect();
+        Some(copy)
+    } else {
+        None
+    };
     for round in 0..=ROUNDS {
         let now = Now { typed: &typed, matches: &matches, more: request.more, last: round == ROUNDS };
-        let prompt = prompt::build(line, &now, config.suggestions, config.context.lookups);
-        let spec = if looked { &config.models.lookup } else { &config.models.suggest };
+        let view = prompt_line.as_ref().unwrap_or(line);
+        let prompt = prompt::build(view, &now, config.suggestions, config.context.lookups);
+        let spec = if deep {
+            &config.models.deep
+        } else if looked {
+            &config.models.lookup
+        } else {
+            &config.models.suggest
+        };
         let Answer { text, call, program } = models::ask(config, spec, &prompt).await?;
         trace(spec, &prompt, &text);
         line.calls.push(call);
         running.extend(program);
         match prompt::read(&text) {
             Some(Reply::Need(needs)) if config.context.lookups && round < ROUNDS => {
-                if let Some(source) = look(&needs, request, &perms, line) {
+                let target = prompt_line.as_mut().unwrap_or(line);
+                if let Some(source) = look(&needs, request, &perms, target) {
+                    if request.refine {
+                        // Never hijack Tab with a mid-line permission prompt during background refine.
+                        return Ok(Told::Commands(Vec::new()));
+                    }
                     line.pending = Some((typed, needs));
                     return Ok(Told::Ask(source));
                 }
-                let _ = line.save();
+                if prompt_line.is_none() {
+                    let _ = line.save();
+                }
                 looked = true;
             }
             Some(Reply::Commands(raw)) => {
                 let (shown, commands) = usable(raw, &secrets, request, line);
-                line.turns.push(Turn::Asked { typed, suggested: shown, said: None });
+                if !request.refine || !shown.is_empty() {
+                    line.turns.push(Turn::Asked { typed, suggested: shown, said: None });
+                }
                 return Ok(Told::Commands(commands));
             }
             Some(Reply::Say(text)) => {
+                if request.refine {
+                    return Ok(Told::Commands(Vec::new()));
+                }
                 let said = Clean::new(&prompt::message(&text));
                 line.turns.push(Turn::Asked { typed, suggested: Vec::new(), said: Some(said.clone()) });
                 return Ok(Told::Say(said.into()));
             }
-            Some(Reply::Need(_)) => return Ok(Told::Say("couldn't find enough to answer".into())),
+            Some(Reply::Need(_)) => {
+                if request.refine {
+                    return Ok(Told::Commands(Vec::new()));
+                }
+                return Ok(Told::Say("couldn't find enough to answer".into()));
+            }
             None => return Err("the model's reply made no sense".into()),
         }
     }
@@ -190,7 +231,8 @@ fn usable(raw: Vec<String>, secrets: &Secrets, request: &Request, line: &Line) -
         }
         let command = format!("{indent}{restored}");
         let clean = Clean::new(&text);
-        let repeat = commands.contains(&command) || (request.more && line.suggested().any(|s| *s == clean));
+        let dedup = request.more || request.refine;
+        let repeat = commands.contains(&command) || (dedup && line.suggested().any(|s| *s == clean));
         if !repeat && command != typed.trim_end() {
             shown.push(clean);
             commands.push(command);

@@ -162,6 +162,70 @@ class Suggesting(ShellTest):
                 self.assertNotIn("✦", sh.screen())
 
 
+class DeepMode(ShellTest):
+    def test_ctrl_b_starts_deep_mode_even_when_off(self):
+        sh = self.shell()
+        sh.type("run it")
+        sh.press("C-b")
+        sh.line_is("run it  ⇥ npm run start:local  ✧")
+        self.assertEqual(field(sh.calls("suggest")[0], "deep"), ["1"])
+
+    def test_ctrl_b_upgrades_from_fast_and_toggles_deep_off(self):
+        sh = self.shell()
+        sh.type("run it")
+        sh.press("toggle")
+        sh.line_is("run it  ⇥ npm run dev")
+        sh.press("C-b")
+        sh.line_is("run it  ⇥ npm run start:local  ✧")
+        self.assertEqual([field(c, "deep") for c in sh.calls("suggest")], [["0"], ["1"]])
+        # Pressing Ctrl-B again leaves the assistant on, turning deep mode off.
+        sh.press("C-b")
+        sh.shows("npm run start:local")
+        # Ctrl-G still turns the whole assistant off.
+        sh.press("toggle")
+        sh.line_is("run it")
+
+    def test_up_past_last_escalates_to_deep_when_configured(self):
+        sh = self.shell(config={"deep": "fake/deep"})
+        sh.type("biggest")
+        sh.press("toggle")
+        sh.shows("1/2")
+        sh.press("up", "up")
+        sh.line_is("biggest  ⇥ find . -type f -size +10M  3/3  ✧")
+        self.assertEqual(field(sh.calls("suggest")[1], "more"), ["1"])
+        self.assertEqual(field(sh.calls("suggest")[1], "deep"), ["1"])
+
+    def test_background_deep_shows_indicator_and_appends_without_replacing(self):
+        sh = self.shell(
+            env={"FAKE_BG_DELAY": "0.5"},
+            config={"text": "deep_background = true", "deep": "fake/deep"},
+        )
+        sh.type("run it")
+        sh.press("toggle")
+        # Fast suggestion appears right away alongside the deep-thinking diamond.
+        sh.line_is("run it  ⇥ npm run dev  ✧ …")
+        # Once background deep completes, slot 1 stays untouched and slot 2 is appended.
+        sh.line_is("run it  ⇥ npm run dev  1/2  ✧")
+        self.assertEqual(field(sh.calls("suggest")[1], "refine"), ["1"])
+        self.assertEqual(field(sh.calls("suggest")[1], "deep"), ["1"])
+        # Up moves to the appended deep suggestion.
+        sh.press("up")
+        sh.line_is("run it  ⇥ npm run start:local  2/2  ✧")
+
+    def test_tab_accepts_slot_1_even_while_background_deep_is_running(self):
+        sh = self.shell(
+            env={"FAKE_BG_DELAY": "0.6"},
+            config={"text": "deep_background = true", "deep": "fake/deep"},
+        )
+        sh.type("run it")
+        sh.press("toggle")
+        sh.line_is("run it  ⇥ npm run dev  ✧ …")
+        sh.press("tab")
+        sh.line_is("npm run dev  ✦")
+        sh.settle(0.8)
+        self.assertEqual(sh.line(), "npm run dev  ✦")
+
+
 class Running(ShellTest):
     def test_enter_runs_what_was_typed_never_the_ghost_text(self):
         sh = self.shell()

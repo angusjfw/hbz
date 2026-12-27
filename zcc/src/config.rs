@@ -9,6 +9,12 @@ use std::{collections::BTreeMap, path::PathBuf};
 pub struct Config {
     /// In bindkey notation.
     pub toggle_key: String,
+    /// Toggles deep mode (uses `models.deep`). Empty disables the binding.
+    pub deep_key: String,
+    /// Use `models.deep` when pressing Up past the last suggestion.
+    pub deep_on_more: bool,
+    /// Run `models.deep` in the background after fast suggestions and append new ones.
+    pub deep_background: bool,
     /// How long a pause in typing counts as asking.
     pub delay_ms: u64,
     /// zsh highlight specs.
@@ -30,6 +36,8 @@ pub struct Models {
     pub suggest: String,
     /// Answers once something has been looked up.
     pub lookup: String,
+    /// Used in deep mode, on `more` when `deep_on_more` is on, and for background refine.
+    pub deep: String,
     /// Writes notes, in the background.
     pub notes: String,
 }
@@ -132,6 +140,9 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             toggle_key: "^G".into(),
+            deep_key: "^B".into(),
+            deep_on_more: true,
+            deep_background: false,
             delay_ms: 400,
             ghost_style: "fg=8".into(),
             note_style: "fg=6".into(),
@@ -148,7 +159,7 @@ impl Default for Config {
 impl Default for Models {
     fn default() -> Self {
         let haiku = "claude/claude-haiku-5-5".to_string();
-        Models { suggest: haiku.clone(), lookup: haiku.clone(), notes: haiku }
+        Models { suggest: haiku.clone(), lookup: haiku.clone(), deep: haiku.clone(), notes: haiku }
     }
 }
 

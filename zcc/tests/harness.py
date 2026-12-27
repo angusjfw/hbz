@@ -53,7 +53,7 @@ KEYS = {"tab": "Tab", "up": "Up", "down": "Down", "enter": "Enter", "esc": "Esca
 class Home:
     """A temporary home directory, and the environment for a shell in it."""
 
-    def __init__(self, env=None, history=(), files=None, fake=True, work="work"):
+    def __init__(self, env=None, history=(), files=None, fake=True, work="work", config=None):
         self._tmp = tempfile.TemporaryDirectory(prefix="zcc-test-", ignore_cleanup_errors=True)
         self.home = Path(self._tmp.name).resolve()
         self.work = self.home / work
@@ -62,6 +62,8 @@ class Home:
         for d in (self.work, self.fake, self.home / "tmp"):
             d.mkdir(parents=True)
         shutil.copy(HERE / "rc.zsh", self.home / ".zshrc")
+        if config is not None:
+            self.config(**config) if isinstance(config, dict) else self.config(config)
         (self.home / ".zsh_history").write_text(
             "".join(f": {1700000000 + i}:0;{line}\n" for i, line in enumerate(history)))
         for name, text in (files or {}).items():
@@ -87,13 +89,14 @@ class Home:
 
     # --- the real zcc, with a model that follows rules
 
-    def config(self, text="", model="fake/m", context='directories = "allow"', record=""):
+    def config(self, text="", model="fake/m", deep=None, context='directories = "allow"', record=""):
         """Writes the config: every job uses `model`, and `fake` is fake-model."""
         path = self.home / ".config/zcc/config.toml"
         path.parent.mkdir(parents=True, exist_ok=True)
+        deep_model = deep or model
         path.write_text(
             f'delay_ms = 80\n{text}\n'
-            f'[models]\nsuggest = "{model}"\nlookup = "{model}"\nnotes = "{model}"\n'
+            f'[models]\nsuggest = "{model}"\nlookup = "{model}"\ndeep = "{deep_model}"\nnotes = "{model}"\n'
             f'[providers.fake]\nkind = "command"\nargv = ["{HERE / "fake-model"}"]\n'
             f'[context]\n{context}\n[record]\n{record}\n')
 

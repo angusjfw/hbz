@@ -73,8 +73,18 @@ def suggest():
     log("suggest", fields)
     typed = v["buffer"]
     time.sleep(DELAY * (4 if typed.startswith("slow") else 1))
+    if v.get("refine") == "1":
+        time.sleep(float(os.environ.get("FAKE_BG_DELAY", 0)))
+        if typed.startswith("run "):
+            return reply("ok", "npm run start:local")
+        return reply("ok")
     if v["more"] == "1":
         return reply("ok", *(["find . -type f -size +10M"] if typed.startswith("biggest") else []))
+    if v.get("deep") == "1":
+        if typed.startswith("run "):
+            return reply("ok", "npm run start:local")
+        if typed.startswith("git l"):
+            return reply("ok", "git log --graph --oneline -20")
     if typed.startswith("crash"):
         sys.exit(1)
     if typed.startswith("ask"):

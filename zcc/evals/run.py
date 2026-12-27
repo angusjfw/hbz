@@ -375,7 +375,7 @@ def toml_value(v):
 def settings(model, user, without, deny=()):
     """The config for a run: the user's providers, and `model` for every job."""
     lines = ["timeout_ms = 60000", "[models]"]
-    lines += [f"{job} = {toml_value(model)}" for job in ("suggest", "lookup", "notes")]
+    lines += [f"{job} = {toml_value(model)}" for job in ("suggest", "lookup", "deep", "notes")]
     for name, provider in user.get("providers", {}).items():
         lines += [f"[providers.{toml_value(name)}]", *(f"{k} = {toml_value(v)}" for k, v in provider.items())]
     context = {"directories": '"ask"', "other_panes": '"allow"', "global_history": '"allow"'}

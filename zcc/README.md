@@ -29,8 +29,9 @@ command -v zcc >/dev/null && eval "$(zcc init zsh)"
 | Key | While it is on |
 |---|---|
 | Ctrl-G | Turn it on or off. It is off again for each new line. |
+| Ctrl-B | Toggle deep mode (`✧`, uses `models.deep`); works even when off. |
 | Tab | Take the suggestion. It replaces the line and doesn't run it. |
-| Up, Down | Go through the other suggestions. Up past the last one asks for more. |
+| Up, Down | Go through the other suggestions. Up past the last one asks for more (using `models.deep` when `deep_on_more` is on). |
 | Enter | Run what you typed, never the ghost text. |
 
 Keep typing while it is on and it asks again after each pause. When it is off, or has nothing to
@@ -44,6 +45,7 @@ Settings go in `~/.config/zcc/config.toml`. Models are written `provider/model`,
 [models]
 suggest = "claude/claude-haiku-5-5"
 lookup = "claude/claude-haiku-5-5"   # answers after looking something up
+deep = "claude/claude-haiku-5-5"     # deep mode, `more`, and background refine
 notes = "claude/claude-haiku-5-5"    # writes notes, in the background
 ```
 
@@ -81,6 +83,9 @@ The defaults:
 
 ```toml
 toggle_key = "^G"         # in bindkey notation
+deep_key = "^B"           # toggle deep mode; empty disables
+deep_on_more = true       # escalate to models.deep on Up past the last suggestion
+deep_background = false   # also run models.deep in the background and append new suggestions
 delay_ms = 400            # how long a pause counts as asking
 suggestions = 3           # the most to show at once
 timeout_ms = 15000

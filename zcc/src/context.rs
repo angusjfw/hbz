@@ -27,6 +27,10 @@ pub struct Request {
     pub delay_ms: u64,
     /// Asked for others after seeing them all.
     pub more: bool,
+    /// Deep mode: use `models.deep`.
+    pub deep: bool,
+    /// Background refine: solve fresh with `models.deep` and return only new suggestions.
+    pub refine: bool,
     /// What this shell ran, as its exit status, a tab and the command.
     pub recent: Vec<String>,
     /// Commands kept out of history, to be cut from the pane's text.
@@ -62,6 +66,8 @@ impl Request {
                 "pane" => r.pane = value,
                 "delay" => r.delay_ms = value.parse().unwrap_or(0),
                 "more" => r.more = value == "1",
+                "deep" => r.deep = value == "1",
+                "refine" => r.refine = value == "1",
                 "recent" => r.recent.push(value),
                 "hidden" => r.hidden.push(value),
                 _ => {}

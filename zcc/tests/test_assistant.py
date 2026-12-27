@@ -273,3 +273,26 @@ class Replies(BinaryTest):
         home = self.home()
         home.model((".", "I would be happy to help!"))
         self.assertEqual(home.suggest("ls"), ["err", "the model's reply made no sense"])
+
+    def test_deep_and_background_refine_use_deep_model_and_deduplicate(self):
+        home = self.home(files={"package.json": '{"scripts": {"start:local": "vite"}}'})
+        home.config(deep="fake/deep-model")
+        home.model(
+            ("you looked up: read package.json", {"commands": ["npm run start:local", "npm run dev"]}),
+            ("npm run dev", {"commands": ["npm run dev"]}),
+            ("run this app", {"commands": ["npm run dev"]}),
+        )
+        # Fast suggestion returns npm run dev.
+        self.assertEqual(home.suggest("run this app"), ["ok", "npm run dev"])
+        # Background refine uses models.deep, solves fresh (no fast guess in prompt), and drops duplicates.
+        home.model(
+            ("you looked up: read package.json", {"commands": ["npm run dev", "npm run start:local"]}),
+            ("run this app", {"need": [{"read": "package.json"}]}),
+        )
+        self.assertEqual(home.suggest("run this app", deep="1", refine="1"), ["ok", "npm run start:local"])
+        # The refine prompt didn't anchor on the fast model's guess for the same buffer.
+        self.assertNotIn("you suggested: npm run dev", home.prompts()[1])
+        # Verify the logged calls used fake/m first and fake/deep-model for refine.
+        home.finish("npm run start:local")
+        calls = json.loads((home.state / "log.jsonl").read_text().splitlines()[-1])["calls"]
+        self.assertEqual([c["model"] for c in calls], ["fake/m", "fake/deep-model", "fake/deep-model"])
