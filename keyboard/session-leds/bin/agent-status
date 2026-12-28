@@ -68,6 +68,7 @@ MAX_SLOTS = 33
 EVENT_STATES = {
     "SessionStart": "idle",
     "UserPromptSubmit": "working",
+    "PreInvocation": "working",
     # heartbeat: clears a stale needs_input once the permission is
     # answered and the turn resumes (no hook fires for that directly)
     "PostToolUse": "working",
@@ -455,20 +456,57 @@ def migrate(entry, tmux_session):
                 c.update(name=c.get("pane_id"), label=c.get("pane_id"), slot=None)
 
 
+def resolve_pane_by_session_id(caller_id):
+    """(tmux_session, pane_id) for an agent conversation running in a daemon
+    outside $TMUX (e.g. a shared local agy server under systemd)."""
+    if not caller_id or caller_id == "unknown":
+        return None, None
+    try:
+        out = subprocess.run(
+            ["tmux", "list-panes", "-a", "-F",
+             "#{session_name}\t#{pane_id}\t#{@amx_session_id}"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return None, None
+    if out.returncode != 0:
+        return None, None
+    matches = []
+    live_panes = set()
+    for line in out.stdout.splitlines():
+        sess, pid, msid = (p.strip() for p in (line.split("\t") + ["", "", ""])[:3])
+        if sess and pid:
+            live_panes.add((sess, pid))
+            if msid == caller_id:
+                matches.append((sess, pid))
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        return None, None
+    store_matches = []
+    for sess, entry in read_all().items():
+        row = (entry.get("claudes") or {}).get(caller_id)
+        pid = (row or {}).get("pane_id")
+        if pid and (sess, pid) in live_panes:
+            store_matches.append((sess, pid))
+    return store_matches[0] if len(store_matches) == 1 else (None, None)
+
+
 def cmd_event():
     try:
         hook = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0  # never break the hook chain
-    event = hook.get("hook_event_name", "")
+    event = hook.get("hook_event_name") or hook.get("hookEventName") or ""
+    caller_id = hook.get("session_id") or hook.get("conversationId") or "unknown"
     tmux_session = current_tmux_session()
-    if tmux_session is None:
-        return 0  # not in tmux: nothing to track against
-
-    caller_id = hook.get("session_id") or "unknown"
-    caller_pane = os.environ.get("TMUX_PANE")
-    if not caller_pane:
-        return 0  # rows are per pane
+    caller_pane = os.environ.get("TMUX_PANE") if tmux_session else None
+    if not tmux_session or not caller_pane:
+        if "TMUX" in os.environ:
+            return 0  # inside tmux without a pane id: don't guess
+        tmux_session, caller_pane = resolve_pane_by_session_id(caller_id)
+        if not tmux_session or not caller_pane:
+            return 0  # not bound to any tmux pane (e.g. app-only conversation)
 
     if event == "Notification":
         # Claude Code also sends idle "waiting for your input"

@@ -143,6 +143,31 @@ class Panes(Base):
             sys.stdin = real
         self.assertFalse((self.store / "s.json").exists())
 
+    def test_daemon_hook_outside_tmux_resolves_bound_pane(self):
+        os.environ.pop("TMUX", None)
+        os.environ.pop("TMUX_PANE", None)
+        self.pane("%2", name="s-api")
+        self.st.resolve_pane_by_session_id = lambda sid: ("s", "%2") if sid == "conv-1" else (None, None)
+        import sys
+        for payload, expected in (
+            ({"hookEventName": "SessionStart", "conversationId": "conv-1", "cwd": "/tmp"}, "idle"),
+            ({"hookEventName": "PreInvocation", "conversationId": "conv-1", "cwd": "/tmp"}, "working"),
+            ({"hookEventName": "Stop", "conversationId": "conv-1", "cwd": "/tmp"}, "done"),
+        ):
+            real, sys.stdin = sys.stdin, io.StringIO(json.dumps(payload))
+            try:
+                self.assertEqual(self.st.cmd_event(), 0)
+            finally:
+                sys.stdin = real
+            self.assertEqual(self.rows()["s-api"]["state"], expected)
+        # Unbound conversation (e.g. app-only) is ignored cleanly.
+        real, sys.stdin = sys.stdin, io.StringIO(json.dumps({"hookEventName": "PreInvocation", "conversationId": "app-only"}))
+        try:
+            self.assertEqual(self.st.cmd_event(), 0)
+        finally:
+            sys.stdin = real
+        self.assertEqual(set(self.entry()["claudes"]), {"conv-1"})
+
     def test_a_new_agent_in_the_pane_replaces_the_old_and_keeps_the_key(self):
         self.pane("%1", name="s")
         self.event("SessionStart", "a", "%1")
