@@ -10,6 +10,10 @@ Under `~/.local/state/amx/`:
 - `sessions.md`: the registry.
 - `snapshots/<id>.txt`: pane captures from shutdown or wrap.
 - `resume/<id>.md`: resume_state from shutdown.
+- `checkpoints/<id>.md`: rolling resume_state refreshed automatically on
+  spawn, identify, rebuild and hooks (or on demand via `amx checkpoint [id]`);
+  `amx checkpoint --adopt [id]` turns a crashed/dead entry's checkpoint into
+  its `resume_state` for `amx rebuild`.
 - `briefs/<name>.md`: spawn briefs.
 - `.last-writer`: pane id of the last `amx reg` writer.
 - `session-log.jsonl`: one line per agent session start and end (from the
@@ -66,12 +70,17 @@ Entry fields (all optional; unknown fields and prose are kept):
   `default` leaves that one to the harness's configured default and is
   not recorded. The refusal lists the harness's choices.
 - `agent_args`: JSON array of explicit extra CLI arguments for the primary
-  agent, passed with repeatable `spawn --agent-arg=ARG`. For example,
-  `--agent-arg=--session-control` opts into pi's separately installed
-  messaging extension; it is not part of the default launch. `spawn --mcp NAME`
-  (Claude, repeatable) adds `--mcp-config=~/.claude/mcp/NAME.json` here, for an
-  MCP server that isn't loaded by default, such as chrome-devtools. Like the
-  rest of `agent_args`, it is reapplied on resume. Commands and
+  agent, passed with repeatable `spawn --agent-arg=ARG` and merged with any
+  machine-local defaults from `~/.config/amx/agent-args.<harness>` (one line
+  of shell-split flags each, `#` comments ignored; opt out per spawn with
+  `--no-default-agent-args`, or override the config directory with
+  `AMX_CONFIG_DIR`). For example, `--agent-arg=--session-control` opts into
+  pi's separately installed messaging extension, and `--server` in
+  `agent-args.agy` attaches every spawned `agy` pane to a machine's shared
+  local CLI server. `spawn --mcp NAME` (Claude, repeatable) adds
+  `--mcp-config=~/.claude/mcp/NAME.json` here, for an MCP server that isn't
+  loaded by default, such as chrome-devtools. Like the rest of `agent_args`,
+  resolved defaults are reapplied on resume without duplication. Commands and
   arguments are stored as plaintext; do not put credentials in them.
 - `started`, `last_touched`, `shutdown`, `paused`: timestamps. Always set
   from the clock (`k=now` / `k=today`), never typed.
@@ -184,7 +193,7 @@ no manager and no registry entry on either side.
 
 ```
 amx msg TARGET (TEXT | --file F) [--via auto|socket|pane] [--steer]
-        [--wait SECS] [--force]
+        [--wait SECS] [--from SENDER] [--force]
 ```
 
 TARGET is anything `amx resolve` accepts. The route:
@@ -198,8 +207,9 @@ TARGET is anything `amx resolve` accepts. The route:
   can't work is refused, never swapped.
 
 Typed messages start with `[from <name> (<harness>, <%pane>); reply: amx
-msg <name> "..."]`. Over the socket from pi, a `<sender_info>` tag lets
-pi reply natively.
+msg <name> "..."]` (or `[from <sender>; reply: amx msg <sender> "..."]` when
+called from outside tmux with `--from <sender>`, e.g. `host:session`). Over
+the socket from pi, a `<sender_info>` tag lets pi reply natively.
 
 Success prints `delivered via=<socket|pane> target=<name> pane=<%id>
 verified=<yes|no>` and exits 0. `verified=no` means the box didn't read
@@ -259,10 +269,13 @@ shell: zsh
 - Any other `## ` section is prose for the reader.
 - `amx rebuild` builds agent panes' commands from `session_id`, `harness`
   and per-pane model/effort/extra arguments, and replays other panes' `command:`
-  as written. Native resume restores models for Claude, pi and Codex; agy
-  `--resume` falls back to `settings.json`, so amx replays both model and
-  effort for agy panes (and effort and explicit extra arguments for
-  Claude/Codex, including secondary agents).
+  as written (`--defer-commands` leaves non-`autorun` managed command panes
+  typed at a shell prompt instead of executing them, for unattended boot
+  restores). `amx shutdown --keep-auto` preserves `auto: true` across
+  shutdown/rebuild cycles such as VM auto-stop. Native resume restores models
+  for Claude, pi and Codex; agy `--resume` falls back to `settings.json`, so
+  amx replays both model and effort for agy panes (and effort and explicit
+  extra arguments for Claude/Codex, including secondary agents).
   A declared agent command without `session_id` is rejected, not silently
   treated as a generic restart. Leave its command empty for a shell if
   the native ID cannot be recovered; fresh agent starts are explicit.
@@ -352,10 +365,18 @@ stored transcripts are separate capabilities.
 `agy` assigns its own UUID conversation ID; there is no `--session-id` or
 `--name` flag. With a brief (`-i`), `SessionStart` fires immediately and
 `amx hook --harness agy` records `conversationId` before startup observation
-finishes. On a blank launch, `agy` creates the conversation lazily on the
-first prompt, so startup prints `session_id=unknown` until then (and a
-workspace trust dialog also holds hooks back until confirmed). `--resume`
-does not fire `SessionStart`; `amx` reads the ID from pane metadata or
+finishes. When `agy` attaches to a shared local server (`--server` /
+`sharedServer: "attach"`, such as an `agy remote-control` daemon running under
+`systemd` outside `tmux`), hooks and `run_command` execute in the daemon's
+environment without `$TMUX` or `$TMUX_PANE`: `amx hook` binds initial
+`SessionStart` to a unique pending `@amx_harness=agy` pane in the matching
+`cwd` (ignoring unmanaged app-only conversations), and subsequent `amx` and
+`agent-status` calls resolve the pane by exact UUID from
+`ANTIGRAVITY_CONVERSATION_ID` / `conversationId` against `@amx_session_id`.
+On a blank launch, `agy` creates the conversation lazily on the first prompt,
+so startup prints `session_id=unknown` until then (and a workspace trust
+dialog also holds hooks back until confirmed). `--resume` does not fire
+`SessionStart`; `amx` reads the ID from pane metadata or
 `--resume`/`--conversation`/`-r` argv, and replays both `--model` and
 `--effort` on resume because `agy --resume` otherwise falls back to
 `settings.json`.

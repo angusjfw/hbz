@@ -77,6 +77,8 @@ class RouteTests(unittest.TestCase):
                          '[from work-api (claude, %5); reply: amx msg work-api "..."]')
         self.assertEqual(self.cm.msg_header(pane("pi", "%7", "%7")),
                          '[from %7 (pi, %7); reply: amx msg %7 "..."]')
+        self.assertEqual(self.cm.msg_header(dict(name="laptop:work", external=True)),
+                         '[from laptop:work; reply: amx msg laptop:work "..."]')
         self.assertEqual(self.cm.msg_header(None), "[from an agent outside tmux; no reply route]")
 
     def test_compose(self):

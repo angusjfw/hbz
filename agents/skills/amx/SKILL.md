@@ -285,8 +285,10 @@ running.
    inspect it and ask before changing placement.
 8. Add the task (`[active]`). Tell the user the session name, the
    link's title, model and effort with a one-line reason (or the command
-   for a generic session). They switch with the session-LED switcher or
-   `agent-deck switch <id>`.
+   for a generic session). On machines with `agent-deck`, they switch with
+   the session-LED switcher or `agent-deck switch <id>`; on headless or
+   Remote Control hosts without `agent-deck`, report the tmux session name
+   (and Remote Control host if applicable).
 
 PR reviews: worktree on the PR's branch (`gh pr view <N> --json
 headRefName`), strongest model at high effort, less only for a trivial PR.

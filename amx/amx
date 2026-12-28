@@ -39,9 +39,12 @@ AGENT_STATUS = Path(os.environ.get("AMX_AGENT_STATUS_DIR", Path.home() / ".local
 PI_CONTROL = Path(os.environ.get("AMX_PI_CONTROL_DIR", Path.home() / ".pi/session-control"))
 # Claude MCP configs for servers that aren't loaded by default, one <name>.json each
 OPTIONAL_MCP = Path(os.environ.get("AMX_OPTIONAL_MCP_DIR", Path.home() / ".claude/mcp"))
+CONFIG_DIR = Path(os.environ.get("AMX_CONFIG_DIR")
+                  or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "amx")
 # rebuild reruns a shell pane's command only when it matches one of these regexes
-AUTORUN = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "amx/autorun"
+AUTORUN = CONFIG_DIR / "autorun"
 AUTORUN_DEFAULT = (r"^(n?vim?|view|less|more|man|tail|top|htop)( |$)",)
+CHECKPOINTS = STATE / "checkpoints"
 # the tmux-interaction skill, in this repo's shared skills dir
 INPUT_BOX = Path(__file__).resolve().parents[1] / "agents/skills/tmux-interaction/scripts/read-input-box.py"
 
@@ -378,7 +381,8 @@ def tmux(*args, check=True):
 
 
 def has_session(name):
-    return tmux("has-session", "-t", f"={name}", check=False).returncode == 0
+    r = tmux("has-session", "-t", f"={name}", check=False)
+    return bool(r and r.returncode == 0)
 
 
 def list_sessions():
@@ -434,8 +438,29 @@ def my_pane_quiet():
         return None
 
 
+def pane_for_conversation(harness, sid, rows=None, reg=None):
+    """Unique live tmux pane bound to (harness, sid), or None when unbound or ambiguous."""
+    if not sid or harness not in AGENTS:
+        return None
+    rows = pane_rows() if rows is None else rows
+    direct = [r["pane_id"] for r in rows
+              if not r.get("dead") and r.get("managed_id") == sid
+              and (not r.get("managed_harness") or r.get("managed_harness") == harness)]
+    if len(direct) == 1:
+        return direct[0]
+    if len(direct) > 1:
+        return None
+    reg = reg or Registry.load()
+    matches = []
+    for session in sorted({r["session"] for r in rows}):
+        for p in inspect_panes(session, reg):
+            if not p.get("dead") and p["kind"] == harness and p["session_id"] == sid:
+                matches.append(p["pane_id"])
+    return matches[0] if len(matches) == 1 else None
+
+
 def whoami_pane():
-    """Own pane id: $TMUX_PANE if it resolves, else walk process ancestry."""
+    """Own pane id: $TMUX_PANE if it resolves, process ancestry, or a daemon-hosted agy conversation."""
     tp = os.environ.get("TMUX_PANE")
     panes = pane_rows()
     if tp and any(p["pane_id"] == tp for p in panes):
@@ -449,6 +474,13 @@ def whoami_pane():
         pid = parents.get(pid)
         if not pid or pid == 1:
             break
+    if not os.environ.get("TMUX"):
+        agy_cid = (os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID")
+                   or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
+        if agy_cid:
+            bound = pane_for_conversation("agy", agy_cid, rows=panes)
+            if bound:
+                return bound
     die("can't resolve own tmux pane ($TMUX_PANE empty or stale, and no pane in process ancestry)")
 
 
@@ -1023,6 +1055,7 @@ def cmd_reg(a):
         elif op == "rm":
             log_removed(reg.block(a.id), "rm")
             reg.remove(a.id)
+            remove_checkpoint(a.id)
         elif op == "worker":
             b = reg.block(a.id)
             if a.action == "add":
@@ -1149,6 +1182,9 @@ def msg_route(sender, target, via, live):
 def msg_header(sender):
     if not sender:
         return "[from an agent outside tmux; no reply route]"
+    if sender.get("external"):
+        ext = sender["name"]
+        return f'[from {ext}; reply: amx msg {ext} "..."]'
     name = sender["name"]
     return f'[from {name} ({sender["harness"]}, {sender["pane_id"]}); reply: amx msg {name} "..."]'
 
@@ -1421,7 +1457,12 @@ def cmd_msg(a):
     except CmError as e:
         raise Refused("ambiguous" if "ambiguous" in str(e) else "unresolved", str(e)) from None
     sender = msg_sender()
-    if sender and sender["pane_id"] == target["pane_id"]:
+    if not sender and getattr(a, "sender_from", None):
+        ext = a.sender_from.strip()
+        if not ext or any(ch in ext for ch in ("\n", "\r", "]")):
+            die("invalid --from sender")
+        sender = dict(name=ext, pane_id=None, harness="external", session_id=None, live=False, external=True)
+    if sender and sender["pane_id"] and sender["pane_id"] == target["pane_id"]:
         raise Refused("self", f"{target['pane_id']} is your own pane")
     sid = target["session_id"]
     live = target["harness"] == "pi" and bool(sid) and socket_answers(pi_socket(sid))
@@ -1540,6 +1581,79 @@ def write_resume_state(session, out, reg=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines).rstrip() + "\n")
     return out, missing, panes
+
+
+def checkpoint_path(name):
+    return CHECKPOINTS / f"{name}.md"
+
+
+def remove_checkpoint(name):
+    try:
+        checkpoint_path(name).unlink()
+    except OSError:
+        pass
+
+
+def checkpoint_entry(name, reg=None):
+    """Best-effort rolling resume_state for a live entry, surviving hard stops without shutdown."""
+    try:
+        reg = reg or Registry.load()
+        entry = reg.entry(name)
+        ts = entry.get("tmux_session") if entry else None
+        if not ts or not has_session(ts):
+            return None
+        out, _, _ = write_resume_state(ts, checkpoint_path(name), reg)
+        return out
+    except Exception:  # noqa: BLE001 - best-effort checkpoint must never fail caller
+        return None
+
+
+def cmd_checkpoint(a):
+    reg = Registry.load()
+    if a.adopt:
+        targets = [reg.block(a.id)] if a.id else [
+            e for e in reg.entries()
+            if e.get("tmux_session") and not has_session(e.get("tmux_session")) and not e.get("resume_state")
+            and checkpoint_path(e.name).is_file()
+        ]
+        if not targets:
+            die(f"no dead entries with a saved checkpoint{f' for {a.id}' if a.id else ''}")
+        adopted = []
+        for e in targets:
+            ts = e.get("tmux_session")
+            if ts and has_session(ts):
+                die(f"{e.name} is still running ({ts}); shut it down normally instead of --adopt")
+            cp = checkpoint_path(e.name)
+            if not cp.is_file():
+                die(f"no checkpoint file {cp} for {e.name}")
+            adopted.append((e.name, cp))
+        def fn(current):
+            for name, cp in adopted:
+                b = current.block(name)
+                b.set("resume_state", str(cp))
+                b.set("shutdown", now_str())
+                b.unset("tmux_session")
+                b.set("last_touched", now_str())
+        mutate(fn)
+        for name, cp in adopted:
+            print(f"adopted\t{name}\t{cp}")
+        return
+
+    targets = [reg.block(a.id)] if a.id else [e for e in reg.entries() if e.get("tmux_session")]
+    written = 0
+    for e in targets:
+        ts = e.get("tmux_session")
+        if not ts or not has_session(ts):
+            if a.id:
+                die(f"{e.name} has no running tmux_session")
+            continue
+        out, missing, _ = write_resume_state(ts, checkpoint_path(e.name), reg)
+        print(out)
+        if missing:
+            print(f"WARNING: {e.name}: no session id for: " + "; ".join(missing), file=sys.stderr)
+        written += 1
+    if not written and not a.id:
+        print("no live entries to checkpoint")
 
 
 def parse_resume_state(text):
@@ -1759,6 +1873,33 @@ def check_memory_budget(force):
             "(AMX_MIN_FREE_GB): close or shut down something first, or pass --force")
 
 
+def default_agent_args(harness):
+    """Machine-local per-harness CLI flags from ~/.config/amx/agent-args.<harness>."""
+    if harness not in AGENTS:
+        return []
+    path = CONFIG_DIR / f"agent-args.{harness}"
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return []
+    args = []
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            args.extend(shlex.split(line))
+        except ValueError as error:
+            die(f"bad agent-args in {path}: {error}")
+    return args
+
+
+def merge_agent_args(defaults, explicit):
+    """Prepend machine-local defaults without duplicating single-token flags already given."""
+    explicit = list(explicit)
+    return [arg for arg in defaults if not (arg.startswith("-") and arg in explicit)] + explicit
+
+
 def mcp_agent_args(harness, names):
     """Claude arguments that load the optional MCP servers in `names`.
 
@@ -1845,7 +1986,8 @@ def cmd_spawn(a):
         die("spawn needs --harness, --id and --cwd (or --into)")
     choose_model(a.harness, a)
     check_memory_budget(a.force)
-    a.agent_arg = mcp_agent_args(a.harness, a.mcp) + a.agent_arg
+    defaults = [] if getattr(a, "no_default_agent_args", False) else default_agent_args(a.harness)
+    a.agent_arg = mcp_agent_args(a.harness, a.mcp) + merge_agent_args(defaults, a.agent_arg)
     cwd = str(Path(a.cwd).expanduser().resolve())
     if not Path(cwd).is_dir():
         die(f"cwd {cwd} doesn't exist (create the worktree first)")
@@ -1877,6 +2019,7 @@ def cmd_spawn(a):
     report_start(pane_id, a.timeout)
     if a.harness in ("codex", "agy"):
         sid = record_pane_ids(a.id).get(pane_id, "")
+    checkpoint_entry(a.id)
     if a.harness in AGENTS:
         print(f"session_id={sid or 'unknown'}")
         if not sid:
@@ -1898,7 +2041,8 @@ def spawn_into(a):
         die("command panes need --command")
     choose_model(harness, a)
     check_memory_budget(a.force)
-    a.agent_arg = mcp_agent_args(harness, a.mcp) + a.agent_arg
+    defaults = [] if getattr(a, "no_default_agent_args", False) else default_agent_args(harness)
+    a.agent_arg = mcp_agent_args(harness, a.mcp) + merge_agent_args(defaults, a.agent_arg)
     if not a.label or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", a.label):
         die("--into needs --label (letters, digits, . _ -)")
     cwd = str(Path(a.cwd or entry.get("cwd") or ".").expanduser().resolve())
@@ -1939,6 +2083,7 @@ def spawn_into(a):
     report_start(pane_id, a.timeout)
     if harness in ("codex", "agy"):
         sid = record_pane_ids(entry.name).get(pane_id, "")
+    checkpoint_entry(entry.name)
     if harness in AGENTS:
         print(f"session_id={sid or 'unknown'}")
         if not sid:
@@ -1958,7 +2103,7 @@ def cmd_rebuild(a):
     failed = []
     for name in ids:
         try:
-            rebuild_entry(argparse.Namespace(id=name))
+            rebuild_entry(argparse.Namespace(id=name, defer_commands=getattr(a, "defer_commands", False)))
         except CmError as error:
             failed.append(name)
             print(f"{name}: {error}", file=sys.stderr)
@@ -2052,11 +2197,18 @@ def rebuild_entry(a):
                     start_pane(pid, cwd, cmd, p["harness"], p["session_id"], agent_arguments(p["agent_args"]),
                                label=p.get("label", ""), model=p.get("model"), effort=p.get("effort"), primary=p["primary"])
                     wait_for_start(pid, 30)
+                    if p["harness"] == "agy" and shutil.which("agent-status"):
+                        run(["agent-status", "set", session, "idle", pid, "--if", "starting"], check=False)
                 elif cmd and p.get("shell"):
                     run_it = autoruns(cmd)
                     type_at_prompt(pid, cmd, run_it)
                     if not run_it:
                         warnings.append(f"window {w['index']} pane {p['index']}: typed, not run: {cmd}")
+                elif cmd and getattr(a, "defer_commands", False) and not autoruns(cmd):
+                    for key, value in (("harness", "command"), ("command", cmd), ("launch_cwd", cwd)):
+                        tmux("set-option", "-p", "-t", pid, f"@amx_{key}", value)
+                    type_at_prompt(pid, cmd, False)
+                    warnings.append(f"window {w['index']} pane {p['index']}: deferred command (typed, not run): {cmd}")
                 elif cmd:
                     try:
                         start_pane(pid, cwd, launch_line("command", "", command=cmd), "command", "",
@@ -2090,6 +2242,7 @@ def rebuild_entry(a):
             b.unset(k)
         b.set("last_touched", now_str())
     mutate(fn)
+    checkpoint_entry(a.id)
     print(f"rebuilt {session}: {len(plan)} window(s)", flush=True)
     for warning in warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
@@ -2226,6 +2379,7 @@ def cmd_identify(a):
                 put_worker(block, worker)
         mutate(bind_identity)
     ids = record_pane_ids(a.id)
+    checkpoint_entry(a.id)
     for pane, sid in ids.items():
         print(f"{pane}\t{sid}")
     entry = Registry.load().block(a.id)
@@ -2370,7 +2524,8 @@ def cmd_shutdown(a):
 
     def fn(reg):
         b = reg.block(a.id)
-        b.unset("auto")  # shutting it down for later means keeping it
+        if not getattr(a, "keep_auto", False):
+            b.unset("auto")  # shutting it down for later means keeping it
         sync_workers(b, panes)
         b.set("snapshot", str(snap))
         b.set("resume_state", str(rs))
@@ -2413,6 +2568,7 @@ def cmd_wrap(a):
         log_removed(b, "wrap", notes)
         reg.remove(a.id)
     mutate(fn)
+    remove_checkpoint(a.id)
     if ts:
         agent_status("clear", ts)
     print(f"{a.id} wrapped" + (f"; snapshot {snap}" if snap else ""), flush=True)
@@ -2580,6 +2736,45 @@ def cmd_hook(a):
     sys.exit(0)
 
 
+def same_cwd(a, b):
+    if not a or not b:
+        return False
+    a_norm, b_norm = (a.rstrip("/") or "/"), (b.rstrip("/") or "/")
+    if a_norm == b_norm:
+        return True
+    try:
+        return Path(a_norm).resolve() == Path(b_norm).resolve()
+    except OSError:
+        return False
+
+
+def resolve_daemon_hook_row(harness, event, sid, cwd, rows):
+    """Match a shared-server hook (outside $TMUX) to its tmux pane, never guessing."""
+    if harness != "agy" or not sid:
+        return None
+    bound = pane_for_conversation(harness, sid, rows=rows)
+    if bound:
+        return next((r for r in rows if r["pane_id"] == bound), None)
+    if event != "start":
+        return None
+    pending = [r for r in rows
+               if not r.get("dead")
+               and r.get("managed_harness") == "agy"
+               and not r.get("managed_id")
+               and (same_cwd(r.get("launch_cwd"), cwd) or same_cwd(r.get("cwd"), cwd))]
+    return pending[0] if len(pending) == 1 else None
+
+
+def sync_daemon_agent_status(sid, cwd):
+    """Forward SessionStart to agent-status once @amx_session_id is bound on the pane."""
+    if not shutil.which("agent-status"):
+        return
+    env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+    payload = json.dumps({"hook_event_name": "SessionStart", "session_id": sid, "cwd": cwd})
+    subprocess.run(["agent-status", "event"], input=payload, text=True,
+                   capture_output=True, timeout=3, env=env, check=False)
+
+
 def handle_hook(harness, ev):
     event = {"SessionStart": "start", "SessionEnd": "end"}.get(
         ev.get("hook_event_name") or ev.get("hookEventName")
@@ -2588,17 +2783,29 @@ def handle_hook(harness, ev):
         return
     sid = ev.get("session_id") or ev.get("conversationId")
     cwd = ev.get("cwd") or os.getcwd()
-    pane = os.environ.get("TMUX_PANE") if os.environ.get("TMUX") else None
-    rows = pane_rows() if pane else []
-    row = next((r for r in rows if r["pane_id"] == pane), None)
+    in_tmux = bool(os.environ.get("TMUX"))
+    pane = os.environ.get("TMUX_PANE") if in_tmux else None
+    rows = pane_rows() if (pane or (not in_tmux and harness == "agy")) else []
+    row = next((r for r in rows if r["pane_id"] == pane), None) if pane else None
+    daemon_hook = False
+    if not row and not in_tmux and harness == "agy" and sid and not agy_is_subagent(sid):
+        row = resolve_daemon_hook_row(harness, event, sid, cwd, rows)
+        if row:
+            pane = row["pane_id"]
+            daemon_hook = True
     session = row["session"] if row else None
-    nested = bool(row) and not sole_agent(row["pane_pid"])
+    nested = bool(row) and not daemon_hook and not sole_agent(row["pane_pid"])
     if harness == "agy" and not nested and sid:
         nested = agy_is_subagent(sid)
     rec = {"event": event, "harness": harness, "session_id": sid, "cwd": cwd, "tmux_session": session,
            "pane": pane, "branch": git_branch(cwd), "source": ev.get("source") or ev.get("reason")}
     if nested:
         rec["nested"] = True
+    if (row and sid and not nested and event == "start" and is_shared(session)
+            and daemon_hook and row.get("managed_harness") != "command"):
+        for key, value in (("session_id", sid), ("harness", harness)):
+            tmux("set-option", "-p", "-t", pane, f"@amx_{key}", value, check=False)
+        sync_daemon_agent_status(sid, cwd)
     if not row or not sid or nested or is_shared(session) or row.get("managed_harness") == "command":
         append_log(rec)
         return
@@ -2679,6 +2886,9 @@ def handle_hook(harness, ev):
                 for key in ("label", "model", "effort", "agent_args"):
                     if saved.get(key) and not (primary and key == "label"):
                         tmux("set-option", "-p", "-t", pane, f"@amx_{key}", saved[key], check=False)
+            if daemon_hook:
+                sync_daemon_agent_status(sid, cwd)
+        checkpoint_entry(name)
     append_log(rec)
 
 
@@ -2781,7 +2991,8 @@ def cmd_reconcile(a):
             if cand:
                 out.append(("renamed?", e.name, f"tmux_session {ts} gone; live candidate(s): {', '.join(cand)}"))
             else:
-                out.append(("dead", e.name, f"tmux_session {ts} not running"))
+                hint = f" (checkpoint: amx checkpoint --adopt {e.name})" if checkpoint_path(e.name).is_file() else ""
+                out.append(("dead", e.name, f"tmux_session {ts} not running{hint}"))
         elif ts:
             panes = inspect_panes(ts, reg)
             running = {(p["kind"], p["session_id"]) for p in panes if p["session_id"]}
@@ -2898,6 +3109,8 @@ def main(argv=None):
     p.add_argument("--via", choices=["auto", "socket", "pane"], default="auto")
     p.add_argument("--steer", action="store_true", help="socket: interrupt the current turn instead of queueing")
     p.add_argument("--wait", type=float, default=0, metavar="SECS", help="typing: wait up to SECS for a busy target")
+    p.add_argument("--from", dest="sender_from", metavar="SENDER",
+                   help="external sender label when calling from outside tmux (e.g. host:session)")
     p.add_argument("--force", action="store_true",
                    help="typing: proceed without busy state or a box reader (never over a draft or prompt)")
     p.set_defaults(fn=cmd_msg)
@@ -2945,6 +3158,11 @@ def main(argv=None):
     p.add_argument("out")
     p.set_defaults(fn=cmd_resume_state)
 
+    p = sub.add_parser("checkpoint", help="write rolling resume_state checkpoints for live entries, or --adopt dead ones")
+    p.add_argument("id", nargs="?", help="entry ID; default: every live entry (or every dead entry with --adopt)")
+    p.add_argument("--adopt", action="store_true", help="turn dead entries' checkpoints into shut-down resume_state")
+    p.set_defaults(fn=cmd_checkpoint)
+
     p = sub.add_parser("spawn", help="new managed session, or with --into an agent/command pane in one")
     p.add_argument("--harness", choices=HARNESSES)
     p.add_argument("--command", help="generic shell command; restarting it is not conversation resume")
@@ -2955,6 +3173,8 @@ def main(argv=None):
                                     "model_reasoning_effort; `default` as for --model")
     p.add_argument("--agent-arg", action="append", default=[], metavar="ARG",
                    help="extra agent argument, repeatable; e.g. --agent-arg=--session-control (pi extension required)")
+    p.add_argument("--no-default-agent-args", action="store_true",
+                   help="ignore machine-local ~/.config/amx/agent-args.<harness> defaults for this spawn")
     p.add_argument("--mcp", action="append", default=[], metavar="NAME",
                    help="Claude: also load an MCP server that isn't on by default, from ~/.claude/mcp/NAME.json; repeatable")
     p.add_argument("--brief-file")
@@ -2979,6 +3199,8 @@ def main(argv=None):
     p = sub.add_parser("rebuild", help="resume agent conversations or restart recorded commands")
     p.add_argument("id", nargs="?")
     p.add_argument("--tag", help="rebuild every shut-down entry carrying this reopen tag instead")
+    p.add_argument("--defer-commands", action="store_true",
+                   help="leave managed command panes typed at a shell prompt instead of running them")
     p.set_defaults(fn=cmd_rebuild)
 
     p = sub.add_parser("kill", help="move attached clients off a session, then kill it")
@@ -2997,6 +3219,8 @@ def main(argv=None):
     p.add_argument("--tag", help="reopen tag, to rebuild a set together later with `rebuild --tag`")
     p.add_argument("--force", action="store_true",
                    help="proceed even if an agent pane is busy or has no session id")
+    p.add_argument("--keep-auto", action="store_true",
+                   help="preserve auto=true across shutdown (e.g. VM auto-stop)")
     p.add_argument("--whole-session", action="store_true", help="allow a secondary pane to shut down its entire container")
     p.set_defaults(fn=cmd_shutdown)
 

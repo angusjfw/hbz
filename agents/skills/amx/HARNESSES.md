@@ -132,6 +132,16 @@ Read this when Claude is the chosen harness, not as a reason to choose it.
   entries stay until `amx reconcile` / `amx reg rm`) and no `Notification`
   hook (`agent-deck` surfaces waiting prompts as `needs_input` from
   `agy`'s pane title).
+- Shared server & Remote Control: on a machine running a shared `agy`
+  server (`agy server` or `agy remote-control` daemon), pass `--server`
+  (typically configured once per host in `~/.config/amx/agent-args.agy`,
+  or `sharedServer: "attach"`) so every tmux pane attaches to that single
+  server and Remote Control device rather than spawning separate embedded
+  servers (`--remote-control` creates a separate server and random device
+  name per process). `amx` and `agent-status` resolve daemon-executed
+  hooks and commands to their tmux panes via `ANTIGRAVITY_CONVERSATION_ID`
+  / `conversationId`; app-only conversations without a tmux pane are left
+  unmanaged.
 - Workspace trust: a spawn into an untrusted directory stops on the
   "Do you trust the contents of this project?" dialog before hooks run.
   The amx wrapper lists the session as `starting`; capture the pane to

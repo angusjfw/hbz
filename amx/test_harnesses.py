@@ -419,3 +419,71 @@ class TmuxHarnessTests(test_startup.IsolatedTmuxCase):
         self.assertFalse(pane["dead"])
         argv = (self.cm.STATE / f"argv-{pane['pane_id']}").read_text().splitlines()
         self.assertEqual(argv, ["--model", "gemini-helium", "--effort", "low", "--resume", SID])
+
+    def test_agy_shared_server_hook_outside_tmux_and_default_agent_args(self):
+        cfg = self.root / "amx-config"
+        cfg.mkdir()
+        (cfg / "agent-args.agy").write_text("# shared server default\n--server\n")
+        tmux_shim = self.bin / "tmux"
+        tmux_shim.write_text(f'#!/bin/sh\nexec {shlex.quote(self.tmux_bin)} -L {shlex.quote(self.socket)} "$@"\n')
+        tmux_shim.chmod(0o755)
+        amx_bin = shlex.quote(str(Path(self.cm.__file__).resolve()))
+        agy = self.bin / "agy"
+        # Simulate shared-server agy: SessionStart fires from the daemon without TMUX/TMUX_PANE.
+        agy.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" "$@" > "$AMX_STATE_DIR/argv-$TMUX_PANE"\n'
+            'case " $* " in *" --resume "*) ;; *)\n'
+            f'  env -u TMUX -u TMUX_PANE {amx_bin} hook --harness agy >/dev/null <<EOF\n'
+            f'{{"hookEventName":"SessionStart","conversationId":"{SID}","cwd":"$PWD"}}\n'
+            'EOF\n'
+            ';; esac\n'
+            'exec sleep 60\n'
+        )
+        agy.chmod(0o755)
+        with patch.object(self.cm, "CONFIG_DIR", cfg):
+            self.cm.main(["spawn", "--harness", "agy", "--id", "shared", "--cwd", str(self.root),
+                          "--model", "gemini-helium", "--effort", "low"])
+        entry = self.cm.Registry.load().entry("shared")
+        self.assertEqual(entry.get("resumed_session_id"), SID)
+        self.assertEqual(json.loads(entry.get("agent_args")), ["--server"])
+        pane = self.cm.inspect_panes("shared")[0]
+        self.assertEqual(pane["session_id"], SID)
+        # Resolve whoami from outside tmux via ANTIGRAVITY_CONVERSATION_ID (e.g. mobile app turn).
+        with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": SID,
+                                     "ANTIGRAVITY_ROOT_CONVERSATION_ID": SID}, clear=False):
+            env_backup = {k: os.environ.pop(k) for k in ("TMUX", "TMUX_PANE") if k in os.environ}
+            try:
+                self.assertEqual(self.cm.whoami_pane(), pane["pane_id"])
+            finally:
+                os.environ.update(env_backup)
+        # Checkpoint file was written automatically; test --keep-auto and --defer-commands too.
+        self.assertTrue((self.cm.CHECKPOINTS / "shared.md").is_file())
+        self.cm.main(["reg", "set", "shared", "auto=true"])
+        self.cm.main(["spawn", "--into", "shared", "--label", "dev", "--command", "sleep 60"])
+        self.cm.main(["reg", "set", "shared", "auto=true"])
+        self.cm.main(["shutdown", "shared", "--keep-auto", "--tag", "auto-stop"])
+        self.assertEqual(self.cm.Registry.load().entry("shared").get("auto"), "true")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.cm.main(["rebuild", "--tag", "auto-stop", "--defer-commands"])
+        self.assertIn("deferred command", err.getvalue())
+        self.assertEqual(self.cm.Registry.load().entry("shared").get("auto"), "true")
+        panes = self.cm.inspect_panes("shared")
+        self.assertEqual([p["kind"] for p in panes], ["agy", "cmd"])
+        self.assertEqual(panes[1]["command"], "sleep 60")
+
+    def test_checkpoint_adopt_recovers_dead_session(self):
+        claude = self.bin / "claude"
+        claude.write_text("#!/bin/sh\nexec sleep 60\n")
+        claude.chmod(0o755)
+        self.cm.main(chosen(["spawn", "--harness", "claude", "--id", "work", "--cwd", str(self.root)]))
+        self.assertTrue((self.cm.CHECKPOINTS / "work.md").is_file())
+        self.cm.tmux("kill-session", "-t", "=work")
+        with contextlib.redirect_stdout(io.StringIO()) as rec_out:
+            self.cm.main(["reconcile"])
+        self.assertIn("amx checkpoint --adopt work", rec_out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.cm.main(["checkpoint", "--adopt"])
+        self.assertIsNotNone(self.cm.Registry.load().entry("work").get("resume_state"))
+        self.cm.main(["rebuild", "work"])
+        self.assertTrue(self.cm.has_session("work"))
